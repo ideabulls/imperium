@@ -55,6 +55,7 @@ class MfaEnrollment(BaseModel):
     factor_id: str
     qr_code: str | None
     secret: str | None
+    uri: str | None = None
 
 
 class MfaVerifyBody(BaseModel):

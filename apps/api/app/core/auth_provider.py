@@ -5,6 +5,7 @@ logging and the forced password change cannot be skipped. No email is sent:
 users are created already confirmed, and passwords are set by the API.
 """
 
+import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -42,6 +43,19 @@ def _session(body: dict[str, Any]) -> AuthSession:
         auth_user_id=user.get("id", ""),
         factors=user.get("factors") or [],
     )
+
+
+def _svg_data_uri(qr: str | None) -> str | None:
+    """Supabase returns the QR code as an SVG data URI with raw markup, which
+    some browsers will not draw; return it base64-encoded instead."""
+    if not qr:
+        return None
+    import base64
+
+    prefix, _, svg = qr.partition(",")
+    if "base64" in prefix or not svg.lstrip().startswith("<"):
+        return qr
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
 
 
 class SupabaseAuth:
@@ -120,10 +134,18 @@ class SupabaseAuth:
         await self._fail(r, "Changing account access")
 
     async def mfa_enroll(self, access_token: str) -> dict[str, Any]:
+        h = self._headers(access_token)
+        # Remove any earlier unverified attempt (for example after a page reload),
+        # so enrolment can always start again.
+        u = await self._http.get(f"{self._base}/user", headers=h)
+        if u.is_success:
+            for f in u.json().get("factors") or []:
+                if f.get("status") != "verified":
+                    await self._http.delete(f"{self._base}/factors/{f['id']}", headers=h)
         r = await self._http.post(
             f"{self._base}/factors",
-            headers=self._headers(access_token),
-            json={"factor_type": "totp", "friendly_name": "Imperium authenticator"},
+            headers=h,
+            json={"factor_type": "totp", "friendly_name": f"Imperium {int(time.time())}"},
         )
         await self._fail(r, "Two-factor enrolment")
         body = r.json()

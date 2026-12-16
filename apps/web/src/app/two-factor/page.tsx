@@ -5,7 +5,7 @@ import { Suspense, useEffect, useState } from "react";
 import { AuthFrame, Button, ErrorNote, Field } from "@/components/form";
 import { api, routeAfter, type SessionInfo } from "@/lib/api";
 
-type Enrollment = { factor_id: string; qr_code: string | null; secret: string | null };
+type Enrollment = { factor_id: string; qr_code: string | null; secret: string | null; uri?: string | null };
 
 function TwoFactor() {
   const router = useRouter();
@@ -48,7 +48,17 @@ function TwoFactor() {
             // eslint-disable-next-line @next/next/no-img-element
             <img src={enrol.qr_code} alt="QR code for your authenticator app" className="my-2 h-48 w-48 self-center rounded bg-white p-2" />
           ) : null}
-          {enrol.secret ? <li className="text-xs text-muted">Can&apos;t scan? Enter this key instead: <code className="break-all">{enrol.secret}</code></li> : null}
+          {enrol.secret ? (
+            <li className="text-sm">
+              Can&apos;t scan? In the app choose &quot;Enter code manually&quot;, name it Imperium, and type this key:
+              <code className="mt-1 block select-all break-all rounded bg-surface p-2 font-mono text-base tracking-wider">{enrol.secret}</code>
+            </li>
+          ) : null}
+          {enrol.uri ? (
+            <li className="text-sm">
+              On this phone? <a className="text-brand underline" href={enrol.uri}>Add to authenticator app</a>
+            </li>
+          ) : null}
           <li>Enter the 6-digit code the app shows.</li>
         </ol>
       ) : null}
