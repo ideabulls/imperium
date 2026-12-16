@@ -31,6 +31,8 @@ export const api = {
   get: <T>(path: string) => call<T>(`/api/proxy${path}`),
   post: <T>(path: string, data?: unknown) =>
     call<T>(`/api/proxy${path}`, { method: "POST", body: data === undefined ? undefined : JSON.stringify(data) }),
+  put: <T>(path: string, data: unknown) => call<T>(`/api/proxy${path}`, { method: "PUT", body: JSON.stringify(data) }),
+  del: <T>(path: string) => call<T>(`/api/proxy${path}`, { method: "DELETE" }),
   patch: <T>(path: string, data: unknown) => call<T>(`/api/proxy${path}`, { method: "PATCH", body: JSON.stringify(data) }),
   session: <T>(action: string, data?: unknown) =>
     call<T>(`/api/session/${action}`, { method: "POST", body: data === undefined ? undefined : JSON.stringify(data) }),

@@ -1,0 +1,108 @@
+"""Responsibility areas ("hats"): one owner and one backup each."""
+
+from datetime import date
+from uuid import UUID
+
+from fastapi import APIRouter, Request
+from pydantic import BaseModel
+
+from app.core import db
+from app.core.audit import write_audit
+from app.core.clock import now_wat
+from app.core.errors import ApiError
+from app.core.security import Founder, SignedIn
+
+router = APIRouter(prefix="/hats", tags=["hats"])
+
+
+class Hat(BaseModel):
+    id: UUID
+    key: str
+    name: str
+    owner_id: UUID | None
+    owner_name: str | None
+    backup_id: UUID | None
+    backup_name: str | None
+    since: date | None
+
+
+class AssignmentBody(BaseModel):
+    owner_id: UUID
+    backup_id: UUID | None = None
+
+
+_SELECT = """
+  select h.id, h.key, h.name, a.owner_id, o.full_name as owner_name,
+         a.backup_id, b.full_name as backup_name, a.starts_on as since
+    from core.hats h
+    left join core.hat_assignments a on a.hat_id = h.id and a.ends_on is null
+    left join core.users o on o.id = a.owner_id
+    left join core.users b on b.id = a.backup_id
+   where h.status = 'active'
+"""
+
+
+@router.get("", response_model=list[Hat])
+async def list_hats(_: SignedIn) -> list[Hat]:
+    async with db.connection() as conn:
+        rows = await conn.fetch(_SELECT + " order by h.sort_order")
+    return [Hat(**dict(r)) for r in rows]
+
+
+@router.put("/{hat_id}/assignment", response_model=Hat)
+async def assign(hat_id: UUID, body: AssignmentBody, user: Founder, request: Request) -> Hat:
+    if body.backup_id == body.owner_id:
+        raise ApiError(422, "invalid", "The backup must be a different person from the owner")
+    today = now_wat().date()
+    async with db.transaction() as conn:
+        if not await conn.fetchval("select 1 from core.hats where id = $1", hat_id):
+            raise ApiError(404, "not_found", "No such responsibility area")
+        ids = [i for i in (body.owner_id, body.backup_id) if i]
+        active = await conn.fetchval(
+            "select count(*) from core.users where id = any($1::uuid[]) and status = 'active'", ids
+        )
+        if active != len(ids):
+            raise ApiError(422, "invalid", "Owner and backup must be active accounts")
+        cur = await conn.fetchrow(
+            "select * from core.hat_assignments where hat_id = $1 and ends_on is null for update",
+            hat_id,
+        )
+        before = (
+            {"owner_id": str(cur["owner_id"]), "backup_id": str(cur["backup_id"] or "")}
+            if cur
+            else None
+        )
+        if cur and cur["starts_on"] >= today:
+            await conn.execute(
+                "update core.hat_assignments set owner_id = $2, backup_id = $3 where id = $1",
+                cur["id"],
+                body.owner_id,
+                body.backup_id,
+            )
+        else:
+            if cur:
+                await conn.execute(
+                    "update core.hat_assignments set ends_on = $2 where id = $1",
+                    cur["id"],
+                    today.fromordinal(today.toordinal() - 1),
+                )
+            await conn.execute(
+                """insert into core.hat_assignments (hat_id, owner_id, backup_id, starts_on,
+                     created_by) values ($1, $2, $3, $4, $5)""",
+                hat_id,
+                body.owner_id,
+                body.backup_id,
+                today,
+                user.id,
+            )
+        await write_audit(
+            conn,
+            user.actor(request),
+            "hat.assigned",
+            "hat",
+            hat_id,
+            before=before,
+            after={"owner_id": str(body.owner_id), "backup_id": str(body.backup_id or "")},
+        )
+        row = await conn.fetchrow(_SELECT + " and h.id = $1", hat_id)
+    return Hat(**dict(row))

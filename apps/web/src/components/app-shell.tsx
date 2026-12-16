@@ -14,6 +14,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
+  const [away, setAway] = useState<{ starts_on: string; ends_on: string; note: string | null } | null>(null);
 
   useEffect(() => {
     api
@@ -25,6 +26,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       .catch((e: unknown) => {
         if (e instanceof ApiError && (e.status === 401 || e.code === "account_inactive")) router.replace("/sign-in");
       });
+    api
+      .get<{ starts_on: string; ends_on: string; note: string | null }[]>("/availability/founder-leave")
+      .then((l) => {
+        const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" });
+        setAway(l.find((x) => x.starts_on <= today) ?? null);
+      })
+      .catch(() => null);
   }, [router]);
 
   if (!me) return <p className="p-6 text-sm text-muted">Loading…</p>;
@@ -58,6 +66,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="font-semibold">Imperium</span>
             <button onClick={signOut} className="text-sm text-muted underline">Sign out</button>
           </div>
+          {away && me.role !== "founder" ? (
+            <p className="mb-4 rounded-md bg-warn/10 px-3 py-2 text-sm">
+              Bimad is on leave until {new Date(away.ends_on).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}.
+              No new Daily Instructions until then: continue with your current tasks and weekly commitments.
+            </p>
+          ) : null}
           {children}
         </main>
         <nav className="fixed inset-x-0 bottom-0 flex justify-around overflow-x-auto border-t border-line bg-surface p-2 md:hidden">

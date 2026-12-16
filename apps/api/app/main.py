@@ -13,6 +13,8 @@ from app.core.middleware import request_context
 from app.core.tokens import JwksVerifier, TokenVerifier
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
+from app.modules.availability.router import router as availability_router
+from app.modules.hats.router import router as hats_router
 from app.modules.health.router import router as health_router
 from app.modules.internal.router import router as internal_router
 from app.modules.users.router import router as users_router
@@ -65,7 +67,14 @@ def create_app(
         expose_headers=["x-request-id"],
     )
     install_error_handlers(app)
-    for r in (health_router, auth_router, users_router, audit_router):
+    for r in (
+        health_router,
+        auth_router,
+        users_router,
+        audit_router,
+        hats_router,
+        availability_router,
+    ):
         app.include_router(r, prefix=API_PREFIX)
     app.include_router(internal_router)
     return app

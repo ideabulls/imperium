@@ -119,6 +119,13 @@ async def founder(user: Annotated[CurrentUser, Depends(signed_in)]) -> CurrentUs
     return user
 
 
+async def coordinator_or_founder(user: Annotated[CurrentUser, Depends(signed_in)]) -> CurrentUser:
+    if not (user.is_founder or user.is_coordinator):
+        raise ApiError(403, "forbidden", "Only Bimad or the coordinator can do this")
+    return user
+
+
 AnySession = Annotated[CurrentUser, Depends(any_session)]
 SignedIn = Annotated[CurrentUser, Depends(signed_in)]
 Founder = Annotated[CurrentUser, Depends(founder)]
+CoordinatorOrFounder = Annotated[CurrentUser, Depends(coordinator_or_founder)]

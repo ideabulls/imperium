@@ -1,12 +1,31 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Request
+from pydantic import BaseModel
 
-from app.core.security import Founder
+from app.core import db
+from app.core.security import Founder, SignedIn
 from app.modules.users import service
 from app.modules.users.schemas import CreateUserBody, TemporaryPassword, UpdateUserBody, UserOut
 
 router = APIRouter(prefix="/users", tags=["users"])
+
+
+class DirectoryEntry(BaseModel):
+    id: UUID
+    full_name: str
+    role: str
+
+
+@router.get("/directory", response_model=list[DirectoryEntry])
+async def directory(_: SignedIn) -> list[DirectoryEntry]:
+    """Colleagues' names only, for pickers; every signed-in person may read it."""
+    async with db.connection() as conn:
+        rows = await conn.fetch(
+            "select id, full_name, role::text as role from core.users"
+            " where status = 'active' order by full_name"
+        )
+    return [DirectoryEntry(**dict(r)) for r in rows]
 
 
 @router.get("", response_model=list[UserOut])
