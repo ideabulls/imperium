@@ -12,6 +12,7 @@ dependencies = [
   "asyncpg>=0.30",
   "httpx>=0.28",
   "pyjwt[crypto]>=2.10",
+  "email-validator>=2.2",
   "structlog>=24.4",
 ]
 
@@ -44,3 +45,7 @@ plugins = ["pydantic.mypy"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+
+[[tool.mypy.overrides]]
+module = ["asyncpg", "asyncpg.*"]
+ignore_missing_imports = true

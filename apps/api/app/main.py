@@ -1,26 +1,60 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.core.config import get_settings
+from app.core import db
+from app.core.auth_provider import AuthProvider, SupabaseAuth
+from app.core.config import Settings, get_settings
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import request_context
+from app.core.tokens import JwksVerifier, TokenVerifier
+from app.modules.audit.router import router as audit_router
+from app.modules.auth.router import router as auth_router
 from app.modules.health.router import router as health_router
 from app.modules.internal.router import router as internal_router
+from app.modules.users.router import router as users_router
 
 API_PREFIX = "/api/v1"
 
 
-def create_app() -> FastAPI:
+def _default_auth(s: Settings) -> AuthProvider | None:
+    if s.supabase_url and s.supabase_secret_key:
+        return SupabaseAuth(s.supabase_url, s.supabase_secret_key)
+    return None
+
+
+def _default_verifier(s: Settings) -> TokenVerifier | None:
+    if s.supabase_jwks_url and s.supabase_jwt_issuer:
+        return JwksVerifier(s.supabase_jwks_url, s.supabase_jwt_issuer)
+    return None
+
+
+def create_app(
+    auth_provider: AuthProvider | None = None, token_verifier: TokenVerifier | None = None
+) -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if settings.database_url:
+            await db.open_pool(settings.database_url)
+        yield
+        await db.close_pool()
+
     app = FastAPI(
         title="Imperium API",
-        version="0.1.0",
+        version="0.2.0",
         openapi_url=f"{API_PREFIX}/openapi.json",
         docs_url=f"{API_PREFIX}/docs" if settings.app_env != "production" else None,
         redoc_url=None,
+        lifespan=lifespan,
     )
+    app.state.auth_provider = auth_provider or _default_auth(settings)
+    app.state.token_verifier = token_verifier or _default_verifier(settings)
     app.middleware("http")(request_context)
     app.add_middleware(
         CORSMiddleware,
@@ -31,7 +65,8 @@ def create_app() -> FastAPI:
         expose_headers=["x-request-id"],
     )
     install_error_handlers(app)
-    app.include_router(health_router, prefix=API_PREFIX)
+    for r in (health_router, auth_router, users_router, audit_router):
+        app.include_router(r, prefix=API_PREFIX)
     app.include_router(internal_router)
     return app
 
