@@ -56,6 +56,93 @@ async def checkin_deadline(payload: dict[str, Any]) -> str:
     return f"{len(missing)} reminders"
 
 
+async def _notify_once(conn, to, kind, record_type, record_id, title) -> bool:  # type: ignore[no-untyped-def]
+    exists = await conn.fetchval(
+        """select 1 from core.notifications
+            where recipient_id = $1 and kind = $2 and record_id = $3
+              and created_at::date = (now() at time zone 'Africa/Lagos')::date""",
+        to,
+        kind,
+        record_id,
+    )
+    if exists:
+        return False
+    await conn.execute(
+        """insert into core.notifications (recipient_id, kind, record_type, record_id, title)
+           values ($1, $2, $3, $4, $5)""",
+        to,
+        kind,
+        record_type,
+        record_id,
+        title,
+    )
+    return True
+
+
+async def midday_reminders(payload: dict[str, Any]) -> str:
+    """13:00: unread Daily Instructions and late task acknowledgements (L0)."""
+    d = _day(payload)
+    if not await _working(d):
+        return "not a working day"
+    n = 0
+    async with db.transaction() as conn:
+        for s in await conn.fetch(
+            """select id, user_id from work.instruction_sheets
+                where day = $1 and status = 'released' and read_at is null""",
+            d,
+        ):
+            n += await _notify_once(
+                conn,
+                s["user_id"],
+                "instructions.unread",
+                "instructions",
+                s["id"],
+                "Please read and confirm today's Daily Instructions.",
+            )
+        for t in await conn.fetch(
+            """select id, owner_id, number, title from work.tasks
+                where state = 'assigned' and ack_due_at < now()"""
+        ):
+            n += await _notify_once(
+                conn,
+                t["owner_id"],
+                "task.ack_reminder",
+                "task",
+                t["id"],
+                f"Please acknowledge or push back task #{t['number']}: {t['title']}",
+            )
+    return f"{n} reminders"
+
+
+async def afternoon_escalations(payload: dict[str, Any]) -> str:
+    """16:00: instructions still unread go to Bimad (L1)."""
+    d = _day(payload)
+    if not await _working(d):
+        return "not a working day"
+    n = 0
+    async with db.transaction() as conn:
+        founder = await conn.fetchval(
+            "select id from core.users where role = 'founder' and status = 'active' limit 1"
+        )
+        if founder is None:
+            return "no founder"
+        for s in await conn.fetch(
+            """select s.id, u.full_name from work.instruction_sheets s
+                 join core.users u on u.id = s.user_id
+                where s.day = $1 and s.status = 'released' and s.read_at is null""",
+            d,
+        ):
+            n += await _notify_once(
+                conn,
+                founder,
+                "instructions.unread_l1",
+                "instructions",
+                s["id"],
+                f"{s['full_name']} has not read today's Daily Instructions (16:00).",
+            )
+    return f"{n} escalations"
+
+
 async def midnight(payload: dict[str, Any]) -> str:
     """Close the previous day: open check-ins become missed."""
     yesterday = _day(payload) - timedelta(days=1)
@@ -100,5 +187,7 @@ HANDLERS: dict[str, Handler] = {
     "checkin.build": build_checkins,
     "analysis.start": checkin_deadline,
     "day.midnight": midnight,
+    "reminders.midday": midday_reminders,
+    "reminders.afternoon": afternoon_escalations,
     "audit.verify": audit_verify,
 }

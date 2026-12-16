@@ -121,6 +121,33 @@ async def answer(item_id: UUID, body: AnswerBody, user: SignedIn) -> Item:
             item_id,
             {"value": value} if value is not None else None,
         )
+        f = await conn.fetchrow(
+            """select f.id, f.question, f.status from work.followups f
+                 join work.checkin_items i on i.ref_type = 'followup' and i.ref_id = f.id
+                where i.id = $1""",
+            item_id,
+        )
+        if f is not None:
+            await conn.execute(
+                """update work.followups set answer = $2, answered_at = now(),
+                          status = case when $2::jsonb is null then 'asked' else 'answered' end
+                    where id = $1""",
+                f["id"],
+                {"value": value} if value is not None else None,
+            )
+        if f is not None and value is not None and f["status"] == "asked":
+            founder = await conn.fetchval(
+                "select id from core.users where role = 'founder' and status = 'active' limit 1"
+            )
+            if founder:
+                await conn.execute(
+                    """insert into core.notifications
+                         (recipient_id, kind, record_type, record_id, title)
+                       values ($1, 'followup.answered', 'followup', $2, $3)""",
+                    founder,
+                    f["id"],
+                    f"{user.full_name} answered: {f['question'][:80]}",
+                )
         row = await conn.fetchrow(
             _ITEMS.replace("where i.checkin_id = $1", "where i.id = $1"), item_id
         )

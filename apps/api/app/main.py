@@ -15,10 +15,14 @@ from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.availability.router import router as availability_router
 from app.modules.checkins.router import router as checkins_router
+from app.modules.commitments.router import router as commitments_router
+from app.modules.followups.router import router as followups_router
 from app.modules.hats.router import router as hats_router
 from app.modules.health.router import router as health_router
+from app.modules.instructions.router import router as instructions_router
 from app.modules.internal.router import router as internal_router
 from app.modules.notifications.router import router as notifications_router
+from app.modules.queue.router import router as queue_router
 from app.modules.tasks.router import router as tasks_router
 from app.modules.users.router import router as users_router
 
@@ -80,6 +84,10 @@ def create_app(
         checkins_router,
         tasks_router,
         notifications_router,
+        instructions_router,
+        queue_router,
+        followups_router,
+        commitments_router,
     ):
         app.include_router(r, prefix=API_PREFIX)
     app.include_router(internal_router)

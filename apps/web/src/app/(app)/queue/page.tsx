@@ -1,12 +1,198 @@
-import { Card, Empty, PageTitle } from "@/components/ui";
+"use client";
 
-export default function Page() {
+import { useCallback, useEffect, useState } from "react";
+import { Button, ErrorNote } from "@/components/form";
+import { Card, Empty, PageTitle } from "@/components/ui";
+import { api } from "@/lib/api";
+import { fmtDay, fmtTime } from "@/lib/tasks";
+
+type Draft = {
+  id: string;
+  capability_key: string;
+  subject_name: string | null;
+  risk: "low" | "medium" | "high";
+  review_window: number;
+  title: string;
+  body: Record<string, unknown>;
+  rationale: string | null;
+  created_at: string;
+};
+type Followup = { id: string; full_name: string; question: string; ask_on: string; status: string; answer: unknown; answered_at: string | null };
+type Person = { id: string; full_name: string; role: string };
+
+const WINDOW: Record<number, string> = { 1: "11:00 window", 2: "13:00 window", 3: "16:00 window" };
+const RISK: Record<string, string> = { low: "bg-ok/10 text-ok", medium: "bg-warn/15 text-warn", high: "bg-risk/10 text-risk" };
+const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
+
+function mainText(d: Draft) {
+  const b = d.body;
+  return String(b.text ?? b.question ?? b.answer ?? JSON.stringify(b));
+}
+
+function DraftCard({ d, onDone }: { d: Draft; onDone: () => void }) {
+  const [mode, setMode] = useState<"view" | "edit" | "reject">("view");
+  const [text, setText] = useState(mainText(d));
+  const [error, setError] = useState<string | null>(null);
+  const key = "text" in d.body ? "text" : "question" in d.body ? "question" : "answer" in d.body ? "answer" : null;
+  async function decide(decision: "approve" | "reject", extra: Record<string, unknown> = {}) {
+    setError(null);
+    try {
+      await api.post(`/queue/${d.id}/decide`, { decision, ...extra });
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  return (
+    <li className="py-3">
+      <p className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+        <span className={`rounded px-1.5 py-0.5 font-medium ${RISK[d.risk]}`}>{d.risk} risk</span>
+        <span>{d.title}</span>
+      </p>
+      <p className="text-sm">{mainText(d)}</p>
+      {d.rationale ? <p className="mt-1 text-xs text-muted">Why: {d.rationale}</p> : null}
+      <ErrorNote message={error} />
+      {mode === "view" ? (
+        <div className="mt-2 flex gap-2">
+          <Button onClick={() => decide("approve")}>Approve</Button>
+          {key ? <Button variant="plain" onClick={() => setMode("edit")}>Edit</Button> : null}
+          <Button variant="danger" onClick={() => { setMode("reject"); setText(""); }}>Reject</Button>
+        </div>
+      ) : (
+        <form className="mt-2 flex flex-col gap-2" onSubmit={(e) => {
+          e.preventDefault();
+          if (mode === "edit" && key) void decide("approve", { edited_body: { ...d.body, [key]: text } });
+          else void decide("reject", { reason: text });
+        }}>
+          <textarea rows={3} required value={text} onChange={(e) => setText(e.target.value)} className={field}
+            placeholder={mode === "reject" ? "Why is it rejected? (helps Imperium learn)" : undefined} />
+          <div className="flex gap-2">
+            <Button type="submit" variant={mode === "reject" ? "danger" : "primary"}>{mode === "reject" ? "Reject" : "Approve edited"}</Button>
+            <Button type="button" variant="plain" onClick={() => { setMode("view"); setText(mainText(d)); }}>Back</Button>
+          </div>
+        </form>
+      )}
+    </li>
+  );
+}
+
+function Approvals() {
+  const [drafts, setDrafts] = useState<Draft[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api.get<Draft[]>("/queue").then(setDrafts).catch((e: Error) => setError(e.message));
+  }, []);
+  useEffect(load, [load]);
+  if (!drafts) return <ErrorNote message={error} />;
+  if (drafts.length === 0)
+    return <Card title="Waiting for you"><Empty>Nothing to approve. From Sprint 5, the morning analysis puts its proposals here.</Empty></Card>;
+  const groups = new Map<string, Draft[]>();
+  for (const d of drafts) {
+    const k = `${WINDOW[d.review_window]} · ${d.subject_name ?? "Company"}`;
+    groups.set(k, [...(groups.get(k) ?? []), d]);
+  }
+  const lows = drafts.filter((d) => d.risk === "low").map((d) => d.id);
+  async function batch() {
+    try {
+      await api.post("/queue/batch-approve", { ids: lows });
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      <ErrorNote message={error} />
+      {lows.length ? <Button variant="plain" onClick={batch}>Approve all {lows.length} low-risk items</Button> : null}
+      {[...groups.entries()].map(([k, ds]) => (
+        <Card key={k} title={k}>
+          <ul className="divide-y divide-line">{ds.map((d) => <DraftCard key={d.id} d={d} onDone={load} />)}</ul>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function Followups() {
+  const [show, setShow] = useState<"open" | "answered">("open");
+  const [rows, setRows] = useState<Followup[] | null>(null);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [who, setWho] = useState("");
+  const [q, setQ] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api.get<Followup[]>(`/followups?status=${show}`).then(setRows).catch((e: Error) => setError(e.message));
+  }, [show]);
+  useEffect(load, [load]);
+  useEffect(() => {
+    api.get<Person[]>("/users/directory").then((p) => setPeople(p.filter((x) => x.role !== "founder"))).catch(() => null);
+  }, []);
+  async function ask(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api.post("/followups", { user_id: who, question: q });
+      setQ("");
+      load();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      <Card title="Ask someone">
+        <form onSubmit={ask} className="flex flex-col gap-2">
+          <select required value={who} onChange={(e) => setWho(e.target.value)} className={field} aria-label="Person">
+            <option value="">Who?</option>
+            {people.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+          </select>
+          <input required minLength={3} maxLength={500} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Your question" className={field} />
+          <p className="text-xs text-muted">Asked first in their next check-in, or at the top of today&apos;s if it is still open.</p>
+          <Button type="submit">Add follow-up</Button>
+        </form>
+      </Card>
+      <ErrorNote message={error} />
+      <div className="flex gap-2">
+        {(["open", "answered"] as const).map((k) => (
+          <button key={k} onClick={() => setShow(k)} className={`rounded-md px-3 py-1.5 text-sm ${show === k ? "bg-ink text-surface" : "border border-line"}`}>
+            {k === "open" ? "Waiting" : "Answered"}
+          </button>
+        ))}
+      </div>
+      <Card title={show === "open" ? "Waiting for an answer" : "Answered"}>
+        {!rows ? null : rows.length === 0 ? <Empty>None.</Empty> : (
+          <ul className="divide-y divide-line text-sm">
+            {rows.map((f) => (
+              <li key={f.id} className="py-2">
+                <p className="text-xs text-muted">{f.full_name} · {f.status === "pending" ? `asks on ${fmtDay(f.ask_on)}` : f.status === "asked" ? "in today's check-in" : `answered ${fmtTime(f.answered_at)}`}</p>
+                <p className="font-medium">{f.question}</p>
+                {f.answer ? <p>{String(f.answer)}</p> : null}
+                {show === "open" ? (
+                  <button onClick={() => api.post(`/followups/${f.id}/cancel`).then(load).catch((e: Error) => setError(e.message))} className="text-xs text-risk underline">Cancel</button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+export default function QueuePage() {
+  const [tab, setTab] = useState<"approvals" | "followups">("approvals");
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "followups") setTab("followups");
+  }, []);
   return (
     <>
-      <PageTitle sub="Every proposed output, grouped by person">Verification Queue</PageTitle>
-      <Card title="Waiting for you">
-        <Empty>Approvals arrive in Sprint 4.</Empty>
-      </Card>
+      <PageTitle sub="Nothing Imperium proposes reaches anyone until you approve it.">Queue</PageTitle>
+      <div className="mb-4 flex gap-2">
+        {([["approvals", "Approvals"], ["followups", "Follow-ups"]] as const).map(([k, label]) => (
+          <button key={k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-sm ${tab === k ? "bg-ink text-surface" : "border border-line"}`}>{label}</button>
+        ))}
+      </div>
+      {tab === "approvals" ? <Approvals /> : <Followups />}
     </>
   );
 }

@@ -68,7 +68,28 @@ async def build_for_user(conn: asyncpg.Connection, user_id: UUID, day: date) -> 
         )
         per_hat.append([{**dict(q), "kind": "core", "hat_name": h["name"]} for q in qs])
 
-    chosen = rotate(per_hat, core_slots(len(hats)), day)
+    followups = await conn.fetch(
+        """select id, question from work.followups
+            where user_id = $1 and status = 'pending' and ask_on <= $2
+            order by created_at limit $3""",
+        user_id,
+        day,
+        MAX_QUESTIONS,
+    )
+    chosen = [
+        {
+            "id": None,
+            "prompt": f["question"],
+            "answer_type": "text",
+            "choices": None,
+            "hat_id": None,
+            "kind": "follow_up",
+            "hat_name": None,
+            "followup_id": f["id"],
+        }
+        for f in followups
+    ]
+    chosen += rotate(per_hat, core_slots(len(hats)), day)
     rhythm_kind = WEEKDAY_KIND.get(day.weekday())
     if rhythm_kind:
         rhythm = await conn.fetch(
@@ -101,10 +122,14 @@ async def build_for_user(conn: asyncpg.Connection, user_id: UUID, day: date) -> 
             )
         )
     for i, q in enumerate(chosen):
-        await conn.execute(
+        fid = q.get("followup_id")
+        item = await conn.fetchval(
             """insert into work.checkin_items
-                 (checkin_id, question_id, hat_id, kind, prompt, answer_type, choices, sort_order)
-               values ($1, $2, $3, $4::work.question_kind, $5, $6::work.answer_type, $7, $8)""",
+                 (checkin_id, question_id, hat_id, kind, prompt, answer_type, choices, sort_order,
+                  ref_type, ref_id)
+               values ($1, $2, $3, $4::work.question_kind, $5, $6::work.answer_type, $7, $8,
+                       $9, $10)
+               returning id""",
             cid,
             q["id"],
             q["hat_id"],
@@ -113,8 +138,38 @@ async def build_for_user(conn: asyncpg.Connection, user_id: UUID, day: date) -> 
             q["answer_type"],
             q["choices"],
             i,
+            "followup" if fid else None,
+            fid,
         )
+        if fid:
+            await conn.execute(
+                "update work.followups set status = 'asked', checkin_item_id = $2 where id = $1",
+                fid,
+                item,
+            )
     return UUID(str(cid))
+
+
+async def ask_now(conn: asyncpg.Connection, followup_id: UUID, checkin_id: UUID) -> None:
+    """Put a follow-up at the top of a check-in that is already open today."""
+    f = await conn.fetchrow("select question from work.followups where id = $1", followup_id)
+    item = await conn.fetchval(
+        """insert into work.checkin_items
+             (checkin_id, kind, prompt, answer_type, sort_order, ref_type, ref_id)
+           values ($1, 'follow_up', $2, 'text',
+                   (select coalesce(min(sort_order), 0) - 1 from work.checkin_items
+                     where checkin_id = $1),
+                   'followup', $3)
+           returning id""",
+        checkin_id,
+        f["question"],
+        followup_id,
+    )
+    await conn.execute(
+        "update work.followups set status = 'asked', checkin_item_id = $2 where id = $1",
+        followup_id,
+        item,
+    )
 
 
 async def build_all(conn: asyncpg.Connection, day: date) -> int:

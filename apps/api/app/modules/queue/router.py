@@ -1,0 +1,146 @@
+"""Verification Queue. Every AI output waits here for Bimad: approve, edit
+and approve, or reject with a reason. Low-risk items can be approved in a
+batch. AI starts writing drafts in Sprint 5; the queue works already."""
+
+from datetime import date, datetime
+from typing import Any, Literal
+from uuid import UUID
+
+import asyncpg
+from fastapi import APIRouter, Request
+from pydantic import BaseModel, Field
+
+from app.core import clock, db
+from app.core.audit import write_audit
+from app.core.errors import ApiError
+from app.core.security import Founder
+from app.modules.followups.router import create_followup
+from app.modules.instructions.router import add_item
+
+router = APIRouter(prefix="/queue", tags=["queue"])
+
+
+class Draft(BaseModel):
+    id: UUID
+    capability_key: str
+    subject_user_id: UUID | None
+    subject_name: str | None
+    risk: str
+    status: str
+    review_window: int
+    title: str
+    body: dict[str, Any]
+    edited_body: dict[str, Any] | None
+    rationale: str | None
+    created_at: datetime
+
+
+class Decision(BaseModel):
+    decision: Literal["approve", "reject"]
+    edited_body: dict[str, Any] | None = None
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+class BatchBody(BaseModel):
+    ids: list[UUID] = Field(min_length=1, max_length=100)
+
+
+class BatchResult(BaseModel):
+    approved: int
+
+
+_SELECT = """select d.id, d.capability_key, d.subject_user_id, u.full_name as subject_name,
+                    d.risk::text as risk, d.status::text as status, d.review_window, d.title,
+                    d.body, d.edited_body, d.rationale, d.created_at
+               from ai.drafts d left join core.users u on u.id = d.subject_user_id"""
+
+
+async def _apply(
+    conn: asyncpg.Connection, d: asyncpg.Record, body: dict[str, Any], by: UUID
+) -> None:
+    """What an approved draft does, by capability."""
+    cap = d["capability_key"]
+    if cap == "instruction.item":
+        day = date.fromisoformat(str(body.get("day") or clock.now_wat().date()))
+        await add_item(
+            conn,
+            UUID(str(body["user_id"])),
+            day,
+            str(body.get("kind", "guidance")),
+            str(body["text"]),
+            by,
+            task_id=UUID(str(body["task_id"])) if body.get("task_id") else None,
+            source="ai",
+            draft_id=d["id"],
+        )
+    elif cap == "followup.question":
+        await create_followup(
+            conn, UUID(str(body["user_id"])), str(body["question"]), by, draft_id=d["id"]
+        )
+
+
+@router.get("", response_model=list[Draft])
+async def pending(_: Founder) -> list[Draft]:
+    async with db.connection() as conn:
+        rows = await conn.fetch(
+            _SELECT
+            + " where d.status = 'draft' order by d.review_window, u.full_name, d.created_at"
+        )
+    return [Draft(**dict(r)) for r in rows]
+
+
+async def _decide(
+    conn: asyncpg.Connection, draft_id: UUID, body: Decision, user: Any, request: Request
+) -> None:
+    d = await conn.fetchrow("select * from ai.drafts where id = $1 for update", draft_id)
+    if d is None:
+        raise ApiError(404, "not_found", "No such draft")
+    if d["status"] != "draft":
+        raise ApiError(409, "decided", "This draft was already decided")
+    if body.decision == "reject":
+        if not (body.reason and body.reason.strip()):
+            raise ApiError(422, "missing", "Please give a reason for rejecting")
+        status = "rejected"
+    else:
+        status = "edited_approved" if body.edited_body else "approved"
+        await _apply(conn, d, body.edited_body or d["body"], user.id)
+    await conn.execute(
+        """update ai.drafts set status = $2::ai.draft_status, edited_body = $3,
+                  reject_reason = $4, decided_by = $5, decided_at = now()
+            where id = $1""",
+        draft_id,
+        status,
+        body.edited_body,
+        body.reason,
+        user.id,
+    )
+    await write_audit(
+        conn,
+        user.actor(request),
+        f"draft.{status}",
+        "draft",
+        draft_id,
+        before={"body": d["body"]},
+        after={"body": body.edited_body, "reason": body.reason},
+    )
+
+
+@router.post("/{draft_id}/decide", response_model=Draft)
+async def decide(draft_id: UUID, body: Decision, user: Founder, request: Request) -> Draft:
+    async with db.transaction() as conn:
+        await _decide(conn, draft_id, body, user, request)
+        r = await conn.fetchrow(_SELECT + " where d.id = $1", draft_id)
+    return Draft(**dict(r))
+
+
+@router.post("/batch-approve", response_model=BatchResult)
+async def batch_approve(body: BatchBody, user: Founder, request: Request) -> BatchResult:
+    async with db.transaction() as conn:
+        risky = await conn.fetchval(
+            "select count(*) from ai.drafts where id = any($1) and risk <> 'low'", body.ids
+        )
+        if risky:
+            raise ApiError(409, "not_low_risk", "Only low-risk drafts can be approved in a batch")
+        for i in body.ids:
+            await _decide(conn, i, Decision(decision="approve"), user, request)
+    return BatchResult(approved=len(body.ids))

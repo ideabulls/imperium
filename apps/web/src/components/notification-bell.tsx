@@ -10,6 +10,8 @@ type Inbox = { unread: number; items: Item[] };
 
 function href(n: Item, founder: boolean) {
   if (n.record_type === "task" && n.record_id) return `/tasks/${n.record_id}`;
+  if (n.record_type === "instructions") return "/instructions";
+  if (n.record_type === "followup") return "/queue?tab=followups";
   if (n.record_type === "checkin") return founder && n.record_id ? `/checkins/${n.record_id}` : "/today";
   return "#";
 }
