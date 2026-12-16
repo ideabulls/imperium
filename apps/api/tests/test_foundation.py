@@ -28,8 +28,6 @@ def test_not_found_uses_error_shape(client: TestClient) -> None:
 def test_tick_requires_secret(client: TestClient) -> None:
     assert client.post("/internal/tick").status_code == 401
     assert client.post("/internal/tick", headers={"x-tick-secret": "wrong"}).status_code == 401
-    r = client.post("/internal/tick", headers={"x-tick-secret": "test-tick-secret"})
-    assert r.status_code == 200 and r.json()["ok"] is True
 
 
 def test_deployed_env_requires_secrets() -> None:

@@ -14,6 +14,7 @@ from app.core.tokens import JwksVerifier, TokenVerifier
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.availability.router import router as availability_router
+from app.modules.checkins.router import router as checkins_router
 from app.modules.hats.router import router as hats_router
 from app.modules.health.router import router as health_router
 from app.modules.internal.router import router as internal_router
@@ -74,6 +75,7 @@ def create_app(
         audit_router,
         hats_router,
         availability_router,
+        checkins_router,
     ):
         app.include_router(r, prefix=API_PREFIX)
     app.include_router(internal_router)
