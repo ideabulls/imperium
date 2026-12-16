@@ -52,6 +52,13 @@ def next_step(me: Me, aal: str, factors: list[dict[str, Any]]) -> NextStep:
     return "done"
 
 
+def verified_factor(factors: list[dict[str, Any]]) -> str | None:
+    for f in factors:
+        if f.get("status") == "verified":
+            return str(f["id"])
+    return None
+
+
 def _aal_of(session: AuthSession, verifier: Any) -> str:
     aal: str = verifier.verify(session.access_token).aal
     return aal
@@ -182,6 +189,7 @@ async def sign_in(
         refresh_token=session.refresh_token,
         expires_in=session.expires_in,
         next_step=next_step(me, _aal_of(session, verifier), session.factors),
+        mfa_factor_id=verified_factor(session.factors),
         user=me,
     )
 
@@ -203,6 +211,7 @@ async def refresh(auth: AuthProvider, verifier: Any, refresh_token: str) -> Sess
         refresh_token=session.refresh_token,
         expires_in=session.expires_in,
         next_step=next_step(me, _aal_of(session, verifier), session.factors),
+        mfa_factor_id=verified_factor(session.factors),
         user=me,
     )
 

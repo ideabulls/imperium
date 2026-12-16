@@ -23,6 +23,7 @@ class Session(BaseModel):
     refresh_token: str
     expires_in: int
     next_step: NextStep
+    mfa_factor_id: str | None = None
     user: Me
 
 

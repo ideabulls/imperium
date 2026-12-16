@@ -54,6 +54,7 @@ def test_founder_needs_two_factor_for_founder_endpoints(api: TestClient) -> None
         "/api/v1/auth/sign-in", json={"email": FOUNDER["email"], "password": FOUNDER["password"]}
     ).json()
     assert s3["next_step"] == "mfa_verify"
+    assert s3["mfa_factor_id"] == enr["factor_id"]
 
 
 def test_staff_account_lifecycle(api: TestClient) -> None:

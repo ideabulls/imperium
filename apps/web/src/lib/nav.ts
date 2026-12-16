@@ -1,4 +1,4 @@
-export type Role = "founder" | "employee";
+export type Role = "founder" | "manager" | "employee";
 
 export type NavItem = { href: string; label: string; roles: Role[] };
 
@@ -6,10 +6,12 @@ export type NavItem = { href: string; label: string; roles: Role[] };
 export const NAV: NavItem[] = [
   { href: "/radar", label: "Radar", roles: ["founder"] },
   { href: "/queue", label: "Queue", roles: ["founder"] },
-  { href: "/today", label: "Today", roles: ["employee"] },
-  { href: "/instructions", label: "Instructions", roles: ["employee"] },
-  { href: "/tasks", label: "Tasks", roles: ["founder", "employee"] },
-  { href: "/week", label: "My Week", roles: ["employee"] },
+  { href: "/today", label: "Today", roles: ["employee", "manager"] },
+  { href: "/instructions", label: "Instructions", roles: ["employee", "manager"] },
+  { href: "/tasks", label: "Tasks", roles: ["founder", "employee", "manager"] },
+  { href: "/week", label: "My Week", roles: ["employee", "manager"] },
+  { href: "/people", label: "People", roles: ["founder"] },
+  { href: "/audit", label: "Audit", roles: ["founder"] },
 ];
 
 export function navFor(role: Role): NavItem[] {

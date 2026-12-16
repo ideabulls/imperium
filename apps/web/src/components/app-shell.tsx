@@ -1,37 +1,73 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { navFor, type Role } from "@/lib/nav";
+import { usePathname, useRouter } from "next/navigation";
+import { createContext, useContext, useEffect, useState } from "react";
+import { api, ApiError, type Me } from "@/lib/api";
+import { navFor } from "@/lib/nav";
+
+const MeContext = createContext<Me | null>(null);
+export const useMe = () => useContext(MeContext);
 
 // Mobile-first: bottom bar on phones, sidebar from md up.
-export function AppShell({ role, children }: { role: Role; children: React.ReactNode }) {
+export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const items = navFor(role);
+  const router = useRouter();
+  const [me, setMe] = useState<Me | null>(null);
+
+  useEffect(() => {
+    api
+      .get<Me>("/auth/me")
+      .then((m) => {
+        if (m.must_change_password) router.replace("/change-password");
+        else setMe(m);
+      })
+      .catch((e: unknown) => {
+        if (e instanceof ApiError && (e.status === 401 || e.code === "account_inactive")) router.replace("/sign-in");
+      });
+  }, [router]);
+
+  if (!me) return <p className="p-6 text-sm text-muted">Loading…</p>;
+
+  const items = navFor(me.role);
   const link = (href: string) =>
-    `rounded-md px-3 py-2 text-sm font-medium ${
-      path.startsWith(href) ? "bg-brand text-brand-ink" : "text-muted hover:bg-line/60"
-    }`;
+    `rounded-md px-3 py-2 text-sm font-medium ${path.startsWith(href) ? "bg-brand text-brand-ink" : "text-muted hover:bg-line/60"}`;
+  async function signOut() {
+    await api.session("sign-out");
+    router.replace("/sign-in");
+  }
   return (
-    <div className="md:flex md:min-h-dvh">
-      <aside className="hidden w-56 shrink-0 border-r border-line bg-surface p-4 md:block">
-        <div className="mb-6 text-lg font-semibold">Imperium</div>
-        <nav className="flex flex-col gap-1">
+    <MeContext.Provider value={me}>
+      <div className="md:flex md:min-h-dvh">
+        <aside className="hidden w-56 shrink-0 flex-col border-r border-line bg-surface p-4 md:flex">
+          <div className="mb-6 text-lg font-semibold">Imperium</div>
+          <nav className="flex flex-1 flex-col gap-1">
+            {items.map((i) => (
+              <Link key={i.href} href={i.href} className={link(i.href)}>
+                {i.label}
+              </Link>
+            ))}
+          </nav>
+          <div className="border-t border-line pt-3 text-sm">
+            <p className="font-medium">{me.full_name}</p>
+            <button onClick={signOut} className="text-muted underline">Sign out</button>
+          </div>
+        </aside>
+        <main className="mx-auto w-full max-w-3xl flex-1 p-4 pb-24 md:pb-4">
+          <div className="mb-3 flex items-center justify-between md:hidden">
+            <span className="font-semibold">Imperium</span>
+            <button onClick={signOut} className="text-sm text-muted underline">Sign out</button>
+          </div>
+          {children}
+        </main>
+        <nav className="fixed inset-x-0 bottom-0 flex justify-around overflow-x-auto border-t border-line bg-surface p-2 md:hidden">
           {items.map((i) => (
             <Link key={i.href} href={i.href} className={link(i.href)}>
               {i.label}
             </Link>
           ))}
         </nav>
-      </aside>
-      <main className="mx-auto w-full max-w-3xl flex-1 p-4 pb-24 md:pb-4">{children}</main>
-      <nav className="fixed inset-x-0 bottom-0 flex justify-around border-t border-line bg-surface p-2 md:hidden">
-        {items.map((i) => (
-          <Link key={i.href} href={i.href} className={link(i.href)}>
-            {i.label}
-          </Link>
-        ))}
-      </nav>
-    </div>
+      </div>
+    </MeContext.Provider>
   );
 }
