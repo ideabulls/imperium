@@ -10,15 +10,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 AppEnv = Literal["local", "test", "staging", "production"]
 
 # Variables that must be set outside local and test.
+# The Claude key is not required at start-up: without it the AI gateway refuses
+# calls, and the rules-only parts of Imperium keep working.
 REQUIRED_IN_DEPLOYED = (
     "database_url",
     "supabase_url",
     "supabase_secret_key",
-    "supabase_jwt_issuer",
-    "supabase_jwks_url",
     "internal_tick_secret",
     "audit_hash_key",
-    "anthropic_api_key",
 )
 
 
@@ -47,6 +46,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _check_required(self) -> "Settings":
+        # Issuer and key URL follow from the project URL unless set explicitly.
+        if self.supabase_url:
+            base = self.supabase_url.rstrip("/")
+            self.supabase_jwt_issuer = self.supabase_jwt_issuer or f"{base}/auth/v1"
+            self.supabase_jwks_url = (
+                self.supabase_jwks_url or f"{base}/auth/v1/.well-known/jwks.json"
+            )
         if self.app_env in ("staging", "production"):
             missing = [n.upper() for n in REQUIRED_IN_DEPLOYED if not getattr(self, n)]
             if missing:

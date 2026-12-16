@@ -40,3 +40,9 @@ def test_deployed_env_requires_secrets() -> None:
 def test_ai_cap_cannot_exceed_100() -> None:
     with pytest.raises(ValueError, match="cannot exceed 100"):
         Settings(ai_monthly_cap_usd=150, _env_file=None)  # type: ignore[call-arg]
+
+
+def test_jwt_urls_derive_from_project_url() -> None:
+    s = Settings(supabase_url="https://abc.supabase.co/", _env_file=None)  # type: ignore[call-arg]
+    assert s.supabase_jwt_issuer == "https://abc.supabase.co/auth/v1"
+    assert s.supabase_jwks_url == "https://abc.supabase.co/auth/v1/.well-known/jwks.json"
