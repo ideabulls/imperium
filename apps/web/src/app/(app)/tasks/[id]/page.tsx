@@ -1,0 +1,173 @@
+"use client";
+
+import { useParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { useMe } from "@/components/app-shell";
+import { Button, ErrorNote } from "@/components/form";
+import { TaskForm } from "@/components/task-form";
+import { Card, PageTitle } from "@/components/ui";
+import { api } from "@/lib/api";
+import { EVENT_LABEL, fmtDay, fmtTime, STATE_LABEL, STATE_TONE, type TaskDetail } from "@/lib/tasks";
+
+type Person = { id: string; full_name: string };
+type Pending = { action: string; label: string; field: "note" | "proof"; prompt: string; danger?: boolean };
+
+const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
+
+export default function TaskPage() {
+  const { id } = useParams<{ id: string }>();
+  const me = useMe();
+  const [t, setT] = useState<TaskDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [text, setText] = useState("");
+  const [blocker, setBlocker] = useState("");
+  const [people, setPeople] = useState<Person[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    api.get<TaskDetail>(`/tasks/${id}`).then(setT).catch((e: Error) => setError(e.message));
+  }, [id]);
+  useEffect(load, [load]);
+  useEffect(() => {
+    api.get<Person[]>("/users/directory").then(setPeople).catch(() => null);
+  }, []);
+
+  if (!t || !me) return <ErrorNote message={error} />;
+  const founder = me.role === "founder";
+  const owner = t.owner_id === me.id;
+  const s = t.state;
+
+  async function run(action: string, extra: Record<string, unknown> = {}) {
+    setBusy(true);
+    setError(null);
+    try {
+      setT(await api.post<TaskDetail>(`/tasks/${id}/actions`, { action, ...extra }));
+      setPending(null);
+      setText("");
+      setBlocker("");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setBusy(false);
+  }
+
+  const quick: { action: string; label: string }[] = [];
+  const asks: Pending[] = [];
+  if (owner) {
+    if (s === "assigned") quick.push({ action: "acknowledge", label: "Acknowledge" });
+    if (s === "acknowledged") quick.push({ action: "start", label: "Start" });
+    if (s === "blocked") quick.push({ action: "unblock", label: "Unblocked, continue" });
+    if (["acknowledged", "in_progress", "blocked"].includes(s))
+      asks.push({ action: "done", label: "Mark done", field: "proof", prompt: "What was done, and where is the proof? (link, file name, who confirmed)" });
+    if (["acknowledged", "in_progress"].includes(s))
+      asks.push({ action: "block", label: "I'm blocked", field: "note", prompt: "What is blocking you?" });
+    if (["assigned", "acknowledged"].includes(s))
+      asks.push({ action: "push_back", label: "Push back", field: "note", prompt: "Why can't you take this as written? Suggest a change." });
+  }
+  if (founder) {
+    if (s === "done") quick.push({ action: "verify", label: "Verify" });
+    if (s === "done") asks.push({ action: "reopen", label: "Reopen", field: "note", prompt: "What is missing?" });
+    if (s === "blocked") quick.push({ action: "unblock", label: "Mark unblocked" });
+    if (!["verified", "cancelled"].includes(s))
+      asks.push({ action: "cancel", label: "Cancel task", field: "note", prompt: "Why is it cancelled?", danger: true });
+  }
+  if (founder || owner || t.blocked_by_user_id === me.id)
+    asks.push({ action: "comment", label: "Comment", field: "note", prompt: "Comment" });
+
+  const facts: [string, string][] = [
+    ["Owner", t.owner_name ?? "Not assigned"],
+    ["Area", t.hat_name ?? "—"],
+    ["Due", `${fmtDay(t.due_on)}${t.slip_count ? ` (moved ${t.slip_count}×, first ${fmtDay(t.original_due_on)})` : ""}`],
+    ["Priority", t.priority],
+  ];
+  if (s === "assigned" && t.ack_due_at) facts.push(["Acknowledge by", fmtTime(t.ack_due_at)]);
+
+  return (
+    <>
+      <PageTitle sub={`Task #${t.number}`}>{t.title}</PageTitle>
+      <div className="flex flex-col gap-4">
+        <ErrorNote message={error} />
+        <Card title="Status">
+          <p className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+            <span className={`rounded px-2 py-0.5 font-medium ${STATE_TONE[s] ?? "bg-brand/10 text-brand"}`}>{STATE_LABEL[s] ?? s}</span>
+            {t.overdue ? <span className="font-medium text-risk">Overdue</span> : null}
+            {t.ack_overdue ? <span className="font-medium text-risk">Acknowledgement late</span> : null}
+          </p>
+          {s === "pushed_back" && t.pushback_reason ? <p className="mb-2 text-sm"><span className="font-medium">Pushed back:</span> {t.pushback_reason}{founder ? " Edit the task to re-send it." : ""}</p> : null}
+          {s === "blocked" ? <p className="mb-2 text-sm"><span className="font-medium">Blocked:</span> {t.blocked_reason}{t.blocked_by_name ? ` (waiting on ${t.blocked_by_name})` : ""}</p> : null}
+          {t.proof ? <p className="mb-2 text-sm"><span className="font-medium">Proof:</span> {t.proof}</p> : null}
+          {t.closed_reason ? <p className="mb-2 text-sm"><span className="font-medium">Reason:</span> {t.closed_reason}</p> : null}
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+            {facts.map(([k, v]) => (
+              <div key={k} className="contents">
+                <dt className="text-muted">{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+          {t.definition_of_done ? <p className="mt-3 text-sm"><span className="font-medium">Done means:</span> {t.definition_of_done}</p> : null}
+          {t.description ? <p className="mt-2 whitespace-pre-line text-sm">{t.description}</p> : null}
+
+          {quick.length || asks.length ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {quick.map((q) => <Button key={q.action} disabled={busy} onClick={() => run(q.action)}>{q.label}</Button>)}
+              {asks.map((a) => (
+                <Button key={a.action} variant={a.danger ? "danger" : "plain"} disabled={busy} onClick={() => { setPending(a); setText(""); }}>
+                  {a.label}
+                </Button>
+              ))}
+              {founder && !["verified", "cancelled"].includes(s) ? (
+                <Button variant="plain" onClick={() => setEditing((x) => !x)}>{editing ? "Close edit" : "Edit"}</Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {pending ? (
+            <form className="mt-3 flex flex-col gap-2" onSubmit={(e) => {
+              e.preventDefault();
+              const extra: Record<string, unknown> = { [pending.field]: text };
+              if (pending.action === "block" && blocker) extra.blocked_by_user_id = blocker;
+              void run(pending.action, extra);
+            }}>
+              <label className="text-sm font-medium" htmlFor="ask">{pending.prompt}</label>
+              <textarea id="ask" rows={3} required value={text} onChange={(e) => setText(e.target.value)} className={field} />
+              {pending.action === "block" ? (
+                <label className="flex flex-col gap-1 text-sm font-medium">
+                  Waiting on (optional)
+                  <select value={blocker} onChange={(e) => setBlocker(e.target.value)} className={field}>
+                    <option value="">Nobody in the company</option>
+                    {people.filter((p) => p.id !== me.id).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+                  </select>
+                </label>
+              ) : null}
+              <div className="flex gap-2">
+                <Button type="submit" disabled={busy} variant={pending.danger ? "danger" : "primary"}>{pending.label}</Button>
+                <Button type="button" variant="plain" onClick={() => setPending(null)}>Back</Button>
+              </div>
+            </form>
+          ) : null}
+        </Card>
+
+        {editing && founder ? (
+          <Card title="Edit task">
+            <TaskForm task={t} submitLabel={s === "pushed_back" ? "Save and re-send" : "Save changes"} onSaved={() => { setEditing(false); load(); }} />
+          </Card>
+        ) : null}
+
+        <Card title="History">
+          <ol className="flex flex-col gap-2 text-sm">
+            {t.events.map((e) => (
+              <li key={e.id}>
+                <span className="text-xs text-muted">{fmtTime(e.created_at)}</span>
+                <p><span className="font-medium">{e.actor_name ?? "Imperium"}</span> {EVENT_LABEL[e.kind] ?? e.kind}</p>
+                {e.note ? <p className="whitespace-pre-line text-muted">{e.note}</p> : null}
+              </li>
+            ))}
+          </ol>
+        </Card>
+      </div>
+    </>
+  );
+}

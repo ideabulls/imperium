@@ -18,6 +18,8 @@ from app.modules.checkins.router import router as checkins_router
 from app.modules.hats.router import router as hats_router
 from app.modules.health.router import router as health_router
 from app.modules.internal.router import router as internal_router
+from app.modules.notifications.router import router as notifications_router
+from app.modules.tasks.router import router as tasks_router
 from app.modules.users.router import router as users_router
 
 API_PREFIX = "/api/v1"
@@ -76,6 +78,8 @@ def create_app(
         hats_router,
         availability_router,
         checkins_router,
+        tasks_router,
+        notifications_router,
     ):
         app.include_router(r, prefix=API_PREFIX)
     app.include_router(internal_router)

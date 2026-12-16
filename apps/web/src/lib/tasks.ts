@@ -1,0 +1,99 @@
+export type Task = {
+  id: string;
+  number: number;
+  title: string;
+  description: string | null;
+  definition_of_done: string | null;
+  hat_id: string | null;
+  hat_name: string | null;
+  owner_id: string | null;
+  owner_name: string | null;
+  state: string;
+  priority: "low" | "normal" | "high" | "urgent";
+  effort_size: string | null;
+  source: string;
+  due_on: string | null;
+  original_due_on: string | null;
+  slip_count: number;
+  overdue: boolean;
+  assigned_at: string | null;
+  ack_due_at: string | null;
+  ack_overdue: boolean;
+  acknowledged_at: string | null;
+  blocked_reason: string | null;
+  blocked_by_user_id: string | null;
+  blocked_by_name: string | null;
+  pushback_reason: string | null;
+  done_at: string | null;
+  proof: string | null;
+  verified_at: string | null;
+  closed_reason: string | null;
+};
+
+export type TaskEvent = {
+  id: string;
+  kind: string;
+  actor_name: string | null;
+  from_state: string | null;
+  to_state: string | null;
+  note: string | null;
+  created_at: string;
+};
+
+export type TaskDetail = Task & { events: TaskEvent[] };
+
+export const STATE_LABEL: Record<string, string> = {
+  suggested: "Suggested",
+  approved: "Not assigned",
+  assigned: "Waiting for acknowledgement",
+  acknowledged: "Acknowledged",
+  pushed_back: "Pushed back",
+  in_progress: "In progress",
+  blocked: "Blocked",
+  done: "Done, awaiting verification",
+  verified: "Verified",
+  cancelled: "Cancelled",
+};
+
+export const STATE_TONE: Record<string, string> = {
+  pushed_back: "bg-warn/15 text-warn",
+  blocked: "bg-risk/10 text-risk",
+  done: "bg-ok/10 text-ok",
+  verified: "bg-ok/10 text-ok",
+  cancelled: "bg-line text-muted",
+};
+
+export const EVENT_LABEL: Record<string, string> = {
+  created: "created the task",
+  edited: "edited the task",
+  reassigned: "assigned the task",
+  due_changed: "changed the due date",
+  acknowledge: "acknowledged",
+  push_back: "pushed back",
+  start: "started",
+  block: "marked it blocked",
+  unblock: "unblocked it",
+  done: "marked it done",
+  verify: "verified it",
+  reopen: "reopened it",
+  approve: "approved it",
+  cancel: "cancelled it",
+  comment: "commented",
+};
+
+export function fmtDay(d: string | null) {
+  if (!d) return "No due date";
+  return new Date(d + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+}
+
+export function fmtTime(t: string | null) {
+  if (!t) return "";
+  return new Date(t).toLocaleString("en-GB", {
+    timeZone: "Africa/Lagos",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}

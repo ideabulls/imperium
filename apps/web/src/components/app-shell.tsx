@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
 import { api, ApiError, type Me } from "@/lib/api";
 import { navFor } from "@/lib/nav";
+import { NotificationBell } from "./notification-bell";
 
 const MeContext = createContext<Me | null>(null);
 export const useMe = () => useContext(MeContext);
@@ -48,7 +49,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <MeContext.Provider value={me}>
       <div className="md:flex md:min-h-dvh">
         <aside className="hidden w-56 shrink-0 flex-col border-r border-line bg-surface p-4 md:flex">
-          <div className="mb-6 text-lg font-semibold">Imperium</div>
+          <div className="mb-6 flex items-center justify-between">
+            <span className="text-lg font-semibold">Imperium</span>
+            <NotificationBell founder={me.role === "founder"} align="left" />
+          </div>
           <nav className="flex flex-1 flex-col gap-1">
             {items.map((i) => (
               <Link key={i.href} href={i.href} className={link(i.href)}>
@@ -64,7 +68,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="mx-auto w-full max-w-3xl flex-1 p-4 pb-24 md:pb-4">
           <div className="mb-3 flex items-center justify-between md:hidden">
             <span className="font-semibold">Imperium</span>
-            <button onClick={signOut} className="text-sm text-muted underline">Sign out</button>
+            <span className="flex items-center gap-3">
+              <NotificationBell founder={me.role === "founder"} />
+              <button onClick={signOut} className="text-sm text-muted underline">Sign out</button>
+            </span>
           </div>
           {away && me.role !== "founder" ? (
             <p className="mb-4 rounded-md bg-warn/10 px-3 py-2 text-sm">
