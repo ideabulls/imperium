@@ -1,0 +1,61 @@
+"""Settings read from the environment. The API refuses to start in staging or
+production if a required variable is missing."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+AppEnv = Literal["local", "test", "staging", "production"]
+
+# Variables that must be set outside local and test.
+REQUIRED_IN_DEPLOYED = (
+    "database_url",
+    "supabase_url",
+    "supabase_secret_key",
+    "supabase_jwt_issuer",
+    "supabase_jwks_url",
+    "internal_tick_secret",
+    "audit_hash_key",
+    "anthropic_api_key",
+)
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_env: AppEnv = "local"
+    log_level: str = "info"
+    cors_allowed_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+
+    database_url: str | None = None
+    database_url_direct: str | None = None
+    supabase_url: str | None = None
+    supabase_secret_key: str | None = None
+    supabase_jwt_issuer: str | None = None
+    supabase_jwks_url: str | None = None
+
+    internal_tick_secret: str | None = None
+    audit_hash_key: str | None = None
+
+    anthropic_api_key: str | None = None
+    ai_monthly_cap_usd: float = 100.0
+    ai_live_calls: bool = False
+
+    timezone: str = "Africa/Lagos"
+
+    @model_validator(mode="after")
+    def _check_required(self) -> "Settings":
+        if self.app_env in ("staging", "production"):
+            missing = [n.upper() for n in REQUIRED_IN_DEPLOYED if not getattr(self, n)]
+            if missing:
+                raise ValueError(f"Missing required environment variables: {', '.join(missing)}")
+        if self.ai_monthly_cap_usd > 100:
+            raise ValueError("AI_MONTHLY_CAP_USD cannot exceed 100")
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

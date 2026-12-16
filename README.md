@@ -1,0 +1,36 @@
+# Imperium
+
+Afroshine's virtual executive layer: a daily management rhythm of check-ins,
+the Chairman Brief, Daily Instructions, task follow-up and a Corporate Brain.
+Internal use only.
+
+| Part | Path | Stack | Hosting |
+| --- | --- | --- | --- |
+| Web app | `apps/web` | Next.js 15, TypeScript, Tailwind | Vercel |
+| API service | `apps/api` | FastAPI, Python 3.12 | Render (`render.yaml`) |
+| Database | `supabase/migrations` | Postgres SQL, applied in file order | Supabase |
+
+## Rules that the code enforces
+
+- Only the AI gateway (`apps/api/app/ai/gateway`) may call Claude; a lint rule fails the build otherwise.
+- No AI output reaches an employee before Bimad approves it.
+- Every write is audited in the same transaction; the audit log is append-only and hash-chained.
+- No email is ever sent. Sign-in links and temporary passwords are shown once to the founder.
+- All times are West Africa Time (Africa/Lagos).
+
+## Local development
+
+```
+make install
+make dev-api      # http://localhost:8000/api/v1/health
+make dev-web      # http://localhost:3000
+make test         # migrations from empty + SQL tests + API tests (needs PGHOST etc.)
+```
+
+Copy `apps/api/.env.example` to `apps/api/.env` and `apps/web/.env.example` to
+`apps/web/.env.local`. Never commit real values.
+
+## Plan
+
+The sprint plan and design documents live in the Imperium Claude project.
+Migration labels (0001 to 0042) follow the database design and architecture v2.
