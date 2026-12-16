@@ -14,6 +14,26 @@ class Health(BaseModel):
     version: str
     time_wat: str
     database: str
+    scheduler: str
+
+
+async def _scheduler() -> str:
+    """'n jobs, last tick <time>' so the founder can see pg_cron is calling us."""
+    try:
+        async with db.connection() as conn:
+            last = await conn.fetchval(
+                "select value #>> '{}' from core.settings where key = 'last_tick_at'"
+            )
+            try:
+                jobs = await conn.fetchval(
+                    "select count(*) from cron.job where jobname like 'imperium_tick%'"
+                )
+            except Exception:
+                jobs = None
+    except Exception:
+        return "unknown"
+    cron = "pg_cron missing" if jobs is None else f"{jobs} cron jobs"
+    return f"{cron}, last tick {last or 'never'}"
 
 
 @router.get("/health", response_model=Health)
@@ -22,7 +42,8 @@ async def health() -> Health:
     return Health(
         status="ok",
         env=s.app_env,
-        version="0.2.0",
+        version="0.3.0",
         time_wat=now_wat().isoformat(),
         database=await db.ping(),
+        scheduler=await _scheduler(),
     )

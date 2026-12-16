@@ -39,6 +39,11 @@ async def _valid(secret: str | None) -> bool:
 async def tick(x_tick_secret: str | None = Header(default=None)) -> TickResult:
     if not await _valid(x_tick_secret):
         raise ApiError(401, "unauthenticated", "Invalid tick secret")
+    async with db.transaction() as conn:
+        await conn.execute(
+            """insert into core.settings (key, value) values ('last_tick_at', to_jsonb(now()::text))
+               on conflict (key) do update set value = excluded.value, changed_at = now()"""
+        )
     queued, ran = await run_tick()
     return TickResult(
         ok=True, time_wat=clock.now_wat().isoformat(), jobs_queued=queued, jobs_run=ran
