@@ -17,7 +17,7 @@ services:
       - key: LOG_LEVEL
         value: info
       - key: CORS_ALLOWED_ORIGINS
-        value: '["http://localhost:3000"]'
+        value: '["https://imperium-nu-six.vercel.app","http://localhost:3000"]'
       - key: DATABASE_URL
         sync: false
       - key: SUPABASE_URL
