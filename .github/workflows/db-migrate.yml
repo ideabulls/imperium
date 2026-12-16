@@ -38,4 +38,7 @@ jobs:
           fi
       - name: Push migrations
         env: { SUPABASE_DB_URL: "${{ secrets.SUPABASE_DB_URL }}" }
-        run: npx -y supabase@3.6.0 db push --db-url "$SUPABASE_DB_URL" --include-all --yes
+        run: |
+          DB_URL="$(printf '%s' "$SUPABASE_DB_URL" | python3 -I scripts/normalize_db_url.py)"
+          echo "::add-mask::$DB_URL"
+          npx -y supabase@3.6.0 db push --db-url "$DB_URL" --include-all --yes
