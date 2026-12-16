@@ -46,3 +46,14 @@ def test_jwt_urls_derive_from_project_url() -> None:
     s = Settings(supabase_url="https://abc.supabase.co/", _env_file=None)  # type: ignore[call-arg]
     assert s.supabase_jwt_issuer == "https://abc.supabase.co/auth/v1"
     assert s.supabase_jwks_url == "https://abc.supabase.co/auth/v1/.well-known/jwks.json"
+
+
+def test_normalize_dsn_encodes_password() -> None:
+    from app.core.db import normalize_dsn
+
+    assert (
+        normalize_dsn("postgresql://u.x:p@s#s/w?d@host:6543/postgres")
+        == "postgresql://u.x:p%40s%23s%2Fw%3Fd@host:6543/postgres"
+    )
+    assert normalize_dsn("postgresql://u:[pw]@h:5432/db") == "postgresql://u:pw@h:5432/db"
+    assert normalize_dsn("postgresql://u:a%40b@h/db") == "postgresql://u:a%40b@h/db"
