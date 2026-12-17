@@ -248,6 +248,10 @@ def test_research_approve_push_validate(api: TestClient, monkeypatch: pytest.Mon
     assert rec["contactPerson"] == "Ada Obi" and rec["email"] == ""
     assert rec["tags"] == ["sales-intelligence", "priority-a", "to-validate"]
     assert "consentSource" not in rec and "Fit 84" in rec["notes"]
+    research_col = rec["imperiumResearch"]
+    assert research_col["source"] == "Imperium"
+    assert "https://tenders.example.gov.ng/123" in research_col["content"]
+    assert "[fact/tender]" in research_col["content"] and "Ada Obi" in research_col["content"]
     c = api.get(f"/api/v1/sales/companies/{cid}", headers=h(f)).json()
     assert c["status"] == "pushed"
     tasks = api.get("/api/v1/tasks?scope=all", headers=h(f)).json()
@@ -412,3 +416,15 @@ def test_manual_approve_any_priority(api: TestClient, monkeypatch: pytest.Monkey
     assert early.status_code == 409 and c["status"] == "researched" and c["priority"] == "C"
     r = api.post(f"/api/v1/sales/companies/{cid}/approve", headers=h(f))
     assert r.status_code == 200 and r.json()["status"] == "approved"
+    # A company already pushed can be sent again (after its CRM record was deleted).
+    monkeypatch.setattr(crm, "configured", lambda: True)
+
+    async def fake_bulk(records: list[dict[str, Any]]) -> dict[str, Any]:
+        return {"inserted": 1, "skipped": 0, "duplicates": 0, "duplicateNames": []}
+
+    monkeypatch.setattr(crm, "bulk_insert", fake_bulk)
+    api.put("/api/v1/sales/settings", headers=h(f), json={"push_enabled": True})
+    api.post("/api/v1/sales/push", headers=h(f))
+    assert api.get(f"/api/v1/sales/companies/{cid}", headers=h(f)).json()["status"] == "pushed"
+    again = api.post(f"/api/v1/sales/companies/{cid}/approve", headers=h(f))
+    assert again.json()["status"] == "approved"
