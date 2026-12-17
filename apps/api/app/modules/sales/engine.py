@@ -675,11 +675,12 @@ def crm_record(
         "country": "Nigeria",
         "tags": ["sales-intelligence", f"priority-{str(c['priority']).lower()}", "to-validate"],
         "emailOptOut": False,
-        "imperiumResearch": {
-            "title": f"Sales Intelligence research ({clock.now_wat().date().isoformat()})",
-            "source": "Imperium",
-            "content": research_text(c, contacts, evidence or []),
-        },
+        # Plain text, the simplest form Operaplex accepts; the text carries its own
+        # title and source lines.
+        "imperiumResearch": (
+            f"Sales Intelligence research ({clock.now_wat().date().isoformat()})\n"
+            "Source: Imperium\n\n" + research_text(c, contacts, evidence or [])
+        )[:200_000],
     }
 
 
@@ -853,7 +854,10 @@ async def push_approved() -> str:
             res,
             task_id,
         )
-    msg = f"Added {res['inserted']} to the CRM pool"
+    msg = (
+        f"Added {res['inserted']} to the CRM pool, with research attached to "
+        f"{res.get('researchAdded', 0)}"
+    )
     if dupes:
         msg += f"; skipped as already in the pool: {', '.join(sorted(dupes))}"
     if refused:

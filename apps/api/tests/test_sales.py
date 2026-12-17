@@ -249,9 +249,9 @@ def test_research_approve_push_validate(api: TestClient, monkeypatch: pytest.Mon
     assert rec["tags"] == ["sales-intelligence", "priority-a", "to-validate"]
     assert "consentSource" not in rec and "Fit 84" in rec["notes"]
     research_col = rec["imperiumResearch"]
-    assert research_col["source"] == "Imperium"
-    assert "https://tenders.example.gov.ng/123" in research_col["content"]
-    assert "[fact/tender]" in research_col["content"] and "Ada Obi" in research_col["content"]
+    assert isinstance(research_col, str) and "Source: Imperium" in research_col
+    assert "https://tenders.example.gov.ng/123" in research_col
+    assert "[fact/tender]" in research_col and "Ada Obi" in research_col
     c = api.get(f"/api/v1/sales/companies/{cid}", headers=h(f)).json()
     assert c["status"] == "pushed"
     tasks = api.get("/api/v1/tasks?scope=all", headers=h(f)).json()
