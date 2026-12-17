@@ -61,6 +61,12 @@ EXPORT_TABLES = [
     "ai.drafts",
     "ai.approved_answers",
     "ai.runs",
+    "sales.companies",
+    "sales.evidence",
+    "sales.contacts",
+    "sales.research_runs",
+    "sales.do_not_contact",
+    "sales.crm_pushes",
 ]
 
 

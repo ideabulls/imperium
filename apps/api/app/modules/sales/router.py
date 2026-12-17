@@ -267,6 +267,33 @@ async def discover_now(
     return {"status": "started"}
 
 
+@router.post("/companies/{company_id}/approve", response_model=Company)
+async def approve_for_crm(company_id: UUID, user: Founder, request: Request) -> Company:
+    """Bimad sends a researched company to the CRM whatever its priority."""
+    async with db.transaction() as conn:
+        r = await conn.fetchrow(
+            f"""update sales.companies set status = 'pending_approval'
+                 where id = $1 and status in ('researched', 'rejected', 'pending_approval')
+                 returning {_COLS}""",
+            company_id,
+        )
+        if r is None:
+            raise ApiError(409, "state", "Only researched companies can be sent to the CRM")
+        await conn.execute(
+            """update ai.drafts set status = 'approved', decided_by = $2, decided_at = now()
+                where status = 'draft' and capability_key = 'sales.prospect'
+                  and record_id = $1""",
+            company_id,
+            user.id,
+        )
+        await engine.apply_approval(conn, {"company_id": str(company_id)})
+        await write_audit(
+            conn, user.actor(request), "sales.approved_manually", "sales_company", company_id
+        )
+        r = await conn.fetchrow(f"select {_COLS} from sales.companies where id = $1", company_id)
+    return Company(**dict(r))
+
+
 @router.post("/companies/{company_id}/validated", response_model=Company)
 async def mark_validated(company_id: UUID, user: SignedIn, request: Request) -> Company:
     async with db.transaction() as conn:
