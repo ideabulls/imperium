@@ -17,13 +17,17 @@ from app.modules.availability.router import router as availability_router
 from app.modules.brief.router import router as brief_router
 from app.modules.checkins.router import router as checkins_router
 from app.modules.commitments.router import router as commitments_router
+from app.modules.escalations.router import router as escalations_router
 from app.modules.followups.router import router as followups_router
 from app.modules.hats.router import router as hats_router
 from app.modules.health.router import router as health_router
 from app.modules.instructions.router import router as instructions_router
 from app.modules.internal.router import router as internal_router
+from app.modules.kpis.router import router as kpis_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.queue.router import router as queue_router
+from app.modules.radar.router import router as radar_router
+from app.modules.settings.router import router as settings_router
 from app.modules.tasks.router import router as tasks_router
 from app.modules.users.router import router as users_router
 
@@ -90,6 +94,10 @@ def create_app(
         followups_router,
         commitments_router,
         brief_router,
+        escalations_router,
+        kpis_router,
+        radar_router,
+        settings_router,
     ):
         app.include_router(r, prefix=API_PREFIX)
     app.include_router(internal_router)

@@ -12,6 +12,7 @@ function href(n: Item, founder: boolean) {
   if (n.record_type === "task" && n.record_id) return `/tasks/${n.record_id}`;
   if (n.record_type === "brief") return "/brief";
   if (n.kind === "brief.ready") return "/brief";
+  if (n.record_type === "escalation") return "/escalations";
   if (n.record_type === "instructions") return "/instructions";
   if (n.record_type === "followup") return "/queue?tab=followups";
   if (n.record_type === "checkin") return founder && n.record_id ? `/checkins/${n.record_id}` : "/today";

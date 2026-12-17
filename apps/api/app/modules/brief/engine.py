@@ -82,6 +82,7 @@ Rules:
 important is unknown, say so in the "gaps" section.
 - Be short and specific: one line per item, name the person, quote task numbers as #12.
 - Put an item in only one section. Leave a section out when it has nothing.
+- Escalations at L2 or L3 belong in "risks", L3 first.
 - "decisions" is only for things that need Bimad himself: pushed-back tasks, work done and \
 waiting for his verification, and explicit requests to him.
 - The headline is one sentence on the state of the company today.
@@ -199,7 +200,16 @@ async def collect(conn: asyncpg.Connection, day: date) -> dict[str, Any]:
              from work.followups f join core.users u on u.id = f.user_id
             where f.status = 'answered' and f.answered_at >= now() - interval '1 day'""",
     )
+    escalations = await conn.fetch(
+        """select e.level, e.title, u.full_name from work.escalations e
+             left join core.users u on u.id = e.subject_user_id
+            where e.status = 'open' order by e.level desc"""
+    )
     return {
+        "open_escalations": [
+            {"level": f"L{x['level']}", "title": x["title"], "person": x["full_name"]}
+            for x in escalations
+        ],
         "day": day.isoformat(),
         "weekday": day.strftime("%A"),
         "founder_on_leave": await conn.fetchval("select core.founder_on_leave($1)", day),
@@ -250,6 +260,9 @@ def rules_sections(facts: dict[str, Any]) -> list[dict[str, Any]]:
                 s["decisions"].append({"text": f"{n} needs: {val}", "person": n})
             elif "blocking you" in q:
                 s["blocked"].append({"text": f"{n}: {val}", "person": n})
+    for e in facts.get("open_escalations", []):
+        if e["level"] in ("L2", "L3"):
+            s["risks"].append({"text": f"{e['level']}: {e['title']}", "person": e["person"]})
     for f in facts["followups_answered"]:
         s["followups"].append({"text": f"{f['question']} → {f['answer']}", "person": f["person"]})
     return [{"key": k, "title": SECTIONS[k], "items": v} for k, v in s.items() if v]

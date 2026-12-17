@@ -5,6 +5,7 @@ import { useMe } from "@/components/app-shell";
 import { Button, ErrorNote } from "@/components/form";
 import { Card, Empty, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
+import { ScorecardView, type Scorecard } from "@/components/scorecard";
 import { fmtDay } from "@/lib/tasks";
 
 type Commitment = { id: string; rank: number; outcome: string; status: string; close_note: string | null };
@@ -93,6 +94,27 @@ function MyWeek() {
   );
 }
 
+function MyScorecard() {
+  const [s, setS] = useState<Scorecard | null>(null);
+  useEffect(() => {
+    api.get<Scorecard>("/kpis/me").then(setS).catch(() => null);
+  }, []);
+  return s ? <div className="mt-4"><Card title="My scorecard (only you and Bimad see this)"><ScorecardView s={s} /></Card></div> : null;
+}
+
+function TeamScorecards() {
+  const [rows, setRows] = useState<Scorecard[] | null>(null);
+  useEffect(() => {
+    api.get<Scorecard[]>("/kpis/team").then(setRows).catch(() => null);
+  }, []);
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-sm text-muted">Each person sees only their own. Facts, not a ranking.</p>
+      {rows?.map((s) => <Card key={s.user_id} title={s.full_name}><ScorecardView s={s} /></Card>)}
+    </div>
+  );
+}
+
 function TeamWeek() {
   const [rows, setRows] = useState<TeamRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -121,7 +143,21 @@ function TeamWeek() {
   );
 }
 
+function FounderWeek() {
+  const [tab, setTab] = useState<"commitments" | "scorecards">("commitments");
+  return (
+    <>
+      <div className="mb-2 flex gap-2">
+        {(["commitments", "scorecards"] as const).map((k) => (
+          <button key={k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-sm ${tab === k ? "bg-ink text-surface" : "border border-line"}`}>{k === "commitments" ? "Commitments" : "Scorecards"}</button>
+        ))}
+      </div>
+      {tab === "commitments" ? <TeamWeek /> : <><PageTitle sub="Last 14 days">Scorecards</PageTitle><TeamScorecards /></>}
+    </>
+  );
+}
+
 export default function WeekPage() {
   const me = useMe();
-  return me?.role === "founder" ? <TeamWeek /> : <MyWeek />;
+  return me?.role === "founder" ? <FounderWeek /> : <><MyWeek /><MyScorecard /></>;
 }

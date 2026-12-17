@@ -152,6 +152,21 @@ async def deadline_and_analysis(payload: dict[str, Any]) -> str:
     return f"{first}; {await run_analysis(_day(payload))}"
 
 
+async def escalations(payload: dict[str, Any]) -> str:
+    from app.modules.escalations.engine import evaluate
+
+    r = await evaluate(_day(payload))
+    return f"opened {r['opened']}, raised {r['raised']}, resolved {r['resolved']}"
+
+
+async def kpi_snapshot(payload: dict[str, Any]) -> str:
+    from app.modules.kpis.engine import snapshot
+
+    async with db.transaction() as conn:
+        n = await snapshot(conn, _day(payload))
+    return f"{n} values"
+
+
 async def midnight(payload: dict[str, Any]) -> str:
     """Close the previous day: open check-ins become missed."""
     yesterday = _day(payload) - timedelta(days=1)
@@ -196,6 +211,9 @@ HANDLERS: dict[str, Handler] = {
     "checkin.build": build_checkins,
     "analysis.start": deadline_and_analysis,
     "day.midnight": midnight,
+    "escalation.date_rules": escalations,
+    "day.close": escalations,
+    "kpi.snapshot": kpi_snapshot,
     "reminders.midday": midday_reminders,
     "reminders.afternoon": afternoon_escalations,
     "audit.verify": audit_verify,

@@ -7,6 +7,7 @@ export const NAV: NavItem[] = [
   { href: "/radar", label: "Radar", roles: ["founder"] },
   { href: "/brief", label: "Brief", roles: ["founder"] },
   { href: "/queue", label: "Queue", roles: ["founder"] },
+  { href: "/escalations", label: "Escalations", roles: ["founder"] },
   { href: "/today", label: "Today", roles: ["employee", "manager"] },
   { href: "/instructions", label: "Instructions", roles: ["founder", "employee", "manager"] },
   { href: "/tasks", label: "Tasks", roles: ["founder", "employee", "manager"] },
@@ -14,6 +15,7 @@ export const NAV: NavItem[] = [
   { href: "/calendar", label: "Calendar", roles: ["founder", "employee", "manager"] },
   { href: "/responsibilities", label: "Areas", roles: ["founder"] },
   { href: "/people", label: "People", roles: ["founder"] },
+  { href: "/settings", label: "Settings", roles: ["founder"] },
   { href: "/audit", label: "Audit", roles: ["founder"] },
 ];
 
