@@ -22,7 +22,8 @@ type Brief = {
   generated_at: string | null;
   reviewed_at: string | null;
 };
-type Page = { day: string; brief: Brief | null; pending_proposals: number; ai_available: boolean; month_spent_usd: number; month_cap_usd: number };
+type Page = { day: string; brief: Brief | null; pending_proposals: number; ai_available: boolean; month_spent_usd: number; month_cap_usd: number;
+  sales: { enabled: boolean; waiting_approval: number; approved_not_pushed: number; to_validate: number; researched_7d: number; pushed_7d: number; by_priority: Record<string, number> } | null };
 
 const TONE: Record<string, string> = { decisions: "border-l-brand", blocked: "border-l-risk", overdue: "border-l-risk", risks: "border-l-warn", missed: "border-l-warn" };
 
@@ -95,6 +96,14 @@ export default function BriefPage() {
             {p.pending_proposals ? (
               <Link href="/queue" className="rounded-xl border border-brand bg-brand/5 p-4 text-sm font-medium text-brand">
                 {p.pending_proposals} proposal{p.pending_proposals === 1 ? "" : "s"} waiting in the Queue →
+              </Link>
+            ) : null}
+            {p.sales ? (
+              <Link href="/sales" className="rounded-xl border border-line bg-surface p-4 text-sm">
+                <span className="font-medium">Sales Intelligence:</span> {p.sales.waiting_approval} prospect{p.sales.waiting_approval === 1 ? "" : "s"} waiting for you
+                {" · "}{p.sales.researched_7d} researched and {p.sales.pushed_7d} pushed to the CRM in 7 days
+                {p.sales.to_validate ? ` · ${p.sales.to_validate} for validation` : ""}
+                {p.sales.enabled ? "" : " · daily research is off"} →
               </Link>
             ) : null}
             {b.mode === "ai" && b.rules_sections.length ? (

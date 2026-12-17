@@ -255,7 +255,42 @@ async def export_note(payload: dict[str, Any]) -> str:
     return "reminded"
 
 
+async def sales_research(payload: dict[str, Any]) -> str:
+    from app.modules.sales.engine import run_daily_research
+
+    return await run_daily_research(_day(payload))
+
+
+async def sales_research_one(payload: dict[str, Any]) -> str:
+    from app.modules.sales.engine import research_one_job
+
+    return await research_one_job(payload)
+
+
+async def sales_discover(payload: dict[str, Any]) -> str:
+    from app.modules.sales.engine import weekly_discover
+
+    return await weekly_discover(_day(payload))
+
+
+async def sales_collect(payload: dict[str, Any]) -> str:
+    from app.modules.sales.engine import collect_and_push
+
+    return await collect_and_push(_day(payload))
+
+
+async def sales_push(payload: dict[str, Any]) -> str:
+    from app.modules.sales.engine import push_approved
+
+    return await push_approved()
+
+
 HANDLERS: dict[str, Handler] = {
+    "sales.research": sales_research,
+    "sales.research_one": sales_research_one,
+    "sales.discover": sales_discover,
+    "sales.collect": sales_collect,
+    "sales.push": sales_push,
     "export.full": export_note,
     "report.weekly": weekly_report,
     "brain.review_dates": knowledge_review,

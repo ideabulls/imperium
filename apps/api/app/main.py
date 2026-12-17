@@ -36,6 +36,7 @@ from app.modules.objectives.router import router as objectives_router
 from app.modules.queue.router import router as queue_router
 from app.modules.radar.router import router as radar_router
 from app.modules.reports.router import router as reports_router
+from app.modules.sales.router import router as sales_router
 from app.modules.settings.router import router as settings_router
 from app.modules.tasks.router import router as tasks_router
 from app.modules.users.router import router as users_router
@@ -116,6 +117,7 @@ def create_app(
         imports_router,
         golive_router,
         demo_router,
+        sales_router,
     ):
         app.include_router(r, prefix=API_PREFIX)
     app.include_router(internal_router)

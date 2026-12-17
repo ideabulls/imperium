@@ -44,6 +44,11 @@ class Settings(BaseSettings):
 
     timezone: str = "Africa/Lagos"
 
+    # Operaplex CRM Database Pool, written as the virtual user JoyV (Sales Intelligence).
+    operaplex_base_url: str = "https://operaplex-crm.vercel.app"
+    operaplex_joyv_username: str = "JoyV"
+    operaplex_joyv_password: str | None = None
+
     @model_validator(mode="after")
     def _check_required(self) -> "Settings":
         # Issuer and key URL follow from the project URL unless set explicitly.
