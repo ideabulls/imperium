@@ -108,6 +108,7 @@ async def readiness(_: Founder) -> Readiness:
         last_tick = await conn.fetchval(
             "select value #>> '{}' from core.settings where key = 'last_tick_at'"
         )
+        demo = await conn.fetchval("select count(*) from ops.demo_records")
         founder_2fa = await conn.fetchval(
             "select two_factor_enabled from core.users where role = 'founder' and status = 'active'"
         )
@@ -207,6 +208,13 @@ async def readiness(_: Founder) -> Readiness:
             ok=knowledge >= 10,
             detail=f"{knowledge} approved, {waiting} waiting for you",
             must=False,
+        ),
+        Check(
+            key="demo",
+            label="Training demo data removed",
+            ok=demo == 0,
+            detail="None loaded" if demo == 0 else f"{demo} demo records still loaded",
+            must=True,
         ),
         Check(
             key="ai",

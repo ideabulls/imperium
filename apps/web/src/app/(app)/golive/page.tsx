@@ -58,6 +58,7 @@ export default function GoLivePage() {
           </div>
           <Card title="Must have"><ul className="divide-y divide-line">{r.checks.filter((c) => c.must).map(row)}</ul></Card>
           <Card title="Good to have"><ul className="divide-y divide-line">{r.checks.filter((c) => !c.must).map(row)}</ul></Card>
+          <DemoCard onChange={() => api.get<Readiness>("/readiness").then(setR).catch(() => null)} />
           <Card title="Backup">
             <p className="mb-2 text-sm text-muted">Download everything Imperium holds as one file. Imperium reminds you every Sunday.</p>
             <Button variant="plain" disabled={busy} onClick={exportAll}>{busy ? "Preparing…" : "Download full export"}</Button>
@@ -65,5 +66,46 @@ export default function GoLivePage() {
         </div>
       )}
     </>
+  );
+}
+
+function DemoCard({ onChange }: { onChange: () => void }) {
+  const [n, setN] = useState<number | null>(null);
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = () => api.get<{ records: number }>("/demo").then((x) => setN(x.records)).catch((e: Error) => setError(e.message));
+  useEffect(() => { load(); }, []);
+  async function act(path: string) {
+    setBusy(true); setError(null); setMsg(null);
+    try {
+      const r = await api.post<{ records?: number; removed?: number }>(path);
+      setMsg(r.records !== undefined ? `Loaded ${r.records} demo records. They all start with [Demo].` : `Removed ${r.removed} demo records.`);
+      setSure(false);
+      load();
+      onChange();
+    } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  }
+  return (
+    <Card title="Training demo data">
+      <p className="mb-2 text-sm text-muted">
+        Sample objectives, tasks in every state, a client meeting, decisions, Hub posts, knowledge and two Queue items, using your real staff accounts.
+        Everything starts with [Demo]. Remove it before go-live; real records stay untouched.
+      </p>
+      <ErrorNote message={error} />
+      {msg ? <p className="mb-2 text-sm text-ok">{msg}</p> : null}
+      {n === null ? null : n === 0 ? (
+        <Button variant="plain" disabled={busy} onClick={() => act("/demo/load")}>{busy ? "Loading…" : "Load demo data"}</Button>
+      ) : sure ? (
+        <div className="flex gap-2">
+          <Button variant="danger" disabled={busy} onClick={() => act("/demo/clear")}>{busy ? "Removing…" : `Yes, remove ${n} demo records`}</Button>
+          <Button variant="plain" onClick={() => setSure(false)}>Cancel</Button>
+        </div>
+      ) : (
+        <Button variant="plain" onClick={() => setSure(true)}>Remove demo data ({n} records)</Button>
+      )}
+    </Card>
   );
 }
