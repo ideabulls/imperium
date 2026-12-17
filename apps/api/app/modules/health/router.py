@@ -42,7 +42,7 @@ async def health() -> Health:
     return Health(
         status="ok",
         env=s.app_env,
-        version="0.8.0",
+        version="0.9.0",
         time_wat=now_wat().isoformat(),
         database=await db.ping(),
         scheduler=await _scheduler(),

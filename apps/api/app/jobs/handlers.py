@@ -239,7 +239,24 @@ async def knowledge_review(payload: dict[str, Any]) -> str:
     return f"{len(rows)} due for review"
 
 
+async def export_note(payload: dict[str, Any]) -> str:
+    """Sunday export: the export is downloaded on demand from Go-live; remind Bimad weekly."""
+    async with db.transaction() as conn:
+        founder = await conn.fetchval(
+            "select id from core.users where role = 'founder' and status = 'active' limit 1"
+        )
+        if founder:
+            await conn.execute(
+                """insert into core.notifications (recipient_id, kind, record_type, title)
+                   values ($1, 'export.reminder', 'export',
+                           'Weekly backup: download the full export from Go-live')""",
+                founder,
+            )
+    return "reminded"
+
+
 HANDLERS: dict[str, Handler] = {
+    "export.full": export_note,
     "report.weekly": weekly_report,
     "brain.review_dates": knowledge_review,
     "checkin.build": build_checkins,

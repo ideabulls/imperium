@@ -22,6 +22,8 @@ from app.modules.checkins.router import router as checkins_router
 from app.modules.commitments.router import router as commitments_router
 from app.modules.escalations.router import router as escalations_router
 from app.modules.followups.router import router as followups_router
+from app.modules.golive.imports import router as imports_router
+from app.modules.golive.router import router as golive_router
 from app.modules.hats.router import router as hats_router
 from app.modules.health.router import router as health_router
 from app.modules.instructions.router import router as instructions_router
@@ -110,6 +112,8 @@ def create_app(
         knowledge_router,
         ask_router,
         reports_router,
+        imports_router,
+        golive_router,
     ):
         app.include_router(r, prefix=API_PREFIX)
     app.include_router(internal_router)
