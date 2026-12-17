@@ -397,3 +397,18 @@ def test_overnight_batch(database: str, monkeypatch: pytest.MonkeyPatch) -> None
     assert submitted[0]["params"]["output_config"]["format"]["type"] == "json_schema"
     assert status == "pending_approval" and priority == "A"
     assert cost == 220_000  # tokens at half price (0.14) + 8 searches (0.08)
+
+
+def test_manual_approve_any_priority(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    f = founder_session(api)["access_token"]
+    at(monkeypatch, "2027-01-12T10:00:00")
+    fake_claude(monkeypatch, research(TODAY - timedelta(days=400)))  # scores C
+    cid = api.post(
+        "/api/v1/sales/companies", headers=h(f), json={"name": "Godrej Nigeria Ltd"}
+    ).json()["id"]
+    early = api.post(f"/api/v1/sales/companies/{cid}/approve", headers=h(f))
+    api.post(f"/api/v1/sales/companies/{cid}/research", headers=h(f))
+    c = api.get(f"/api/v1/sales/companies/{cid}", headers=h(f)).json()
+    assert early.status_code == 409 and c["status"] == "researched" and c["priority"] == "C"
+    r = api.post(f"/api/v1/sales/companies/{cid}/approve", headers=h(f))
+    assert r.status_code == 200 and r.json()["status"] == "approved"

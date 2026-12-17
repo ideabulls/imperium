@@ -182,6 +182,11 @@ function CompanyView({ id, isFounder, isValidator, onChange }: { id: string; isF
               {d.last_researched_at ? "Research again now" : "Research now"}
             </Button>
           ) : null}
+          {isFounder && ["researched", "rejected", "pending_approval"].includes(d.status) ? (
+            <Button onClick={() => act(`/sales/companies/${d.id}/approve`, "Approved. It goes to the CRM pool as JoyV within a few minutes if the CRM push is on in Settings; otherwise click Push approved now after turning it on.")}>
+              Approve and send to CRM pool
+            </Button>
+          ) : null}
           {isValidator && d.status === "pushed" ? (
             <Button onClick={() => act(`/sales/companies/${d.id}/validated`, "Marked validated.")}>Mark validated in CRM</Button>
           ) : null}
