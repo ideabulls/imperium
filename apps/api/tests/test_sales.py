@@ -236,7 +236,7 @@ def test_research_approve_push_validate(api: TestClient, monkeypatch: pytest.Mon
         sent.append(records)
         return {"inserted": len(records), "skipped": 0, "duplicates": 0, "duplicateNames": []}
 
-    monkeypatch.setattr(crm, "bulk_insert", fake_bulk)
+    monkeypatch.setattr(crm, "insert_each", fake_bulk)
     monkeypatch.setattr(crm, "configured", lambda: True)
     # Push is off until Bimad turns it on.
     api.post("/api/v1/sales/push", headers=h(f))
@@ -422,7 +422,7 @@ def test_manual_approve_any_priority(api: TestClient, monkeypatch: pytest.Monkey
     async def fake_bulk(records: list[dict[str, Any]]) -> dict[str, Any]:
         return {"inserted": 1, "skipped": 0, "duplicates": 0, "duplicateNames": []}
 
-    monkeypatch.setattr(crm, "bulk_insert", fake_bulk)
+    monkeypatch.setattr(crm, "insert_each", fake_bulk)
     api.put("/api/v1/sales/settings", headers=h(f), json={"push_enabled": True})
     api.post("/api/v1/sales/push", headers=h(f))
     assert api.get(f"/api/v1/sales/companies/{cid}", headers=h(f)).json()["status"] == "pushed"
@@ -440,7 +440,7 @@ def test_manual_approve_any_priority(api: TestClient, monkeypatch: pytest.Monkey
             "errors": [{"name": None, "error": "imperiumResearch too long"}],
         }
 
-    monkeypatch.setattr(crm, "bulk_insert", refusing_bulk)
+    monkeypatch.setattr(crm, "insert_each", refusing_bulk)
     msg = api.post("/api/v1/sales/push", headers=h(f)).json()["message"]
     assert "refused by Operaplex" in msg and "imperiumResearch too long" in msg
     c = api.get(f"/api/v1/sales/companies/{cid}", headers=h(f)).json()
@@ -453,3 +453,25 @@ def test_crm_error_names() -> None:
     assert crm._error({"index": 1, "message": "bad"}, batch) == {"name": "B Ltd", "error": "bad"}
     assert crm._error({"name": "A Ltd", "error": "x"}, batch)["name"] == "A Ltd"
     assert crm._error("oops", batch) == {"name": None, "error": "oops"}
+
+
+def test_insert_each(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    sent: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_post(c: Any, path: str, body: dict[str, Any]) -> httpx.Response:
+        sent.append((path, body))
+        if body["name"] == "Bad Ltd":
+            return httpx.Response(400, json={"error": "name required"})
+        return httpx.Response(201, json={"ok": True, "id": 7, "researchAdded": 1})
+
+    monkeypatch.setattr(crm, "_post", fake_post)
+    res = asyncio.run(
+        crm.insert_each(
+            [{"name": "Godrej Nigeria Ltd", "imperiumResearch": "text"}, {"name": "Bad Ltd"}]
+        )
+    )
+    assert [p for p, _ in sent] == ["/api/dbrecords", "/api/dbrecords"]
+    assert res["inserted"] == 1 and res["researchAdded"] == 1
+    assert res["errors"] == [{"name": "Bad Ltd", "error": "400: name required"}]

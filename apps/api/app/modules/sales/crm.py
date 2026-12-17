@@ -16,6 +16,7 @@ log = structlog.get_logger()
 
 LOGIN = "/api/auth/login"
 BULK = "/api/dbrecords/bulk"
+ONE = "/api/dbrecords"
 BATCH_SIZE = 200
 
 _cookie: dict[str, str] = {}
@@ -98,6 +99,46 @@ async def bulk_insert(records: list[dict[str, Any]]) -> dict[str, Any]:
         duplicates=total["duplicates"],
         errors=len(total["errors"]),
     )
+    return total
+
+
+async def insert_each(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Insert records one at a time with the single-record call, which saves the
+    imperiumResearch column (the bulk call drops it). No dedupe on Operaplex's side:
+    Imperium only sends companies it has not already pushed or seen in the pool.
+    Returns the same totals as bulk_insert."""
+    total: dict[str, Any] = {
+        "inserted": 0,
+        "skipped": 0,
+        "duplicates": 0,
+        "researchAdded": 0,
+        "duplicateNames": [],
+        "errors": [],
+    }
+    async with _client() as c:
+        for rec in records:
+            r = await _post(c, ONE, rec)
+            if r.status_code not in (200, 201):
+                try:
+                    body = r.json()
+                    why = body.get("error") or body.get("message") or str(body)
+                except ValueError:
+                    why = r.text[:200]
+                total["skipped"] += 1
+                total["errors"].append(
+                    {"name": rec.get("name"), "error": f"{r.status_code}: {why}"[:300]}
+                )
+                continue
+            total["inserted"] += 1
+            try:
+                body = r.json()
+            except ValueError:
+                body = {}
+            added = body.get("researchAdded") if isinstance(body, dict) else None
+            if added is None:
+                added = 1 if rec.get("imperiumResearch") else 0
+            total["researchAdded"] += int(added)
+    log.info("crm.insert_each", inserted=total["inserted"], errors=len(total["errors"]))
     return total
 
 
