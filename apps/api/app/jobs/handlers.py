@@ -60,7 +60,8 @@ async def _notify_once(conn, to, kind, record_type, record_id, title) -> bool:  
     exists = await conn.fetchval(
         """select 1 from core.notifications
             where recipient_id = $1 and kind = $2 and record_id = $3
-              and created_at::date = (now() at time zone 'Africa/Lagos')::date""",
+              and (created_at at time zone 'Africa/Lagos')::date
+                  = (now() at time zone 'Africa/Lagos')::date""",
         to,
         kind,
         record_id,
