@@ -90,6 +90,26 @@ async def bulk_insert(records: list[dict[str, Any]]) -> dict[str, Any]:
             for k in ("inserted", "skipped", "duplicates", "researchAdded"):
                 total[k] += int(body.get(k) or 0)
             total["duplicateNames"] += list(body.get("duplicateNames") or [])
-            total["errors"] += list(body.get("errors") or [])
-    log.info("crm.bulk_insert", inserted=total["inserted"], duplicates=total["duplicates"])
+            batch = records[i : i + BATCH_SIZE]
+            total["errors"] += [_error(e, batch) for e in body.get("errors") or []]
+    log.info(
+        "crm.bulk_insert",
+        inserted=total["inserted"],
+        duplicates=total["duplicates"],
+        errors=len(total["errors"]),
+    )
     return total
+
+
+def _error(e: Any, batch: list[dict[str, Any]]) -> dict[str, str | None]:
+    """One per-record error from Operaplex, as {name, error}. The name comes from the
+    error itself, or from its record index in the batch; None when neither is given."""
+    if not isinstance(e, dict):
+        return {"name": None, "error": str(e)[:300]}
+    rec = e.get("record")
+    name = e.get("name") or (rec.get("name") if isinstance(rec, dict) else None)
+    idx = e.get("index")
+    if not name and isinstance(idx, int) and 0 <= idx < len(batch):
+        name = batch[idx].get("name")
+    msg = e.get("error") or e.get("message") or e.get("reason") or str(e)
+    return {"name": str(name) if name else None, "error": str(msg)[:300]}
