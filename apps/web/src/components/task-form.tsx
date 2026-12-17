@@ -7,12 +7,14 @@ import type { Task } from "@/lib/tasks";
 
 type Person = { id: string; full_name: string; role: string };
 type Hat = { id: string; name: string; owner_id: string | null };
+type Objective = { id: string; title: string };
 
 const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
 
 export function TaskForm({ task, onSaved, submitLabel }: { task?: Task; onSaved: (t: Task) => void; submitLabel: string }) {
   const [people, setPeople] = useState<Person[]>([]);
   const [hats, setHats] = useState<Hat[]>([]);
+  const [objectives, setObjectives] = useState<Objective[]>([]);
   const [hatId, setHatId] = useState(task?.hat_id ?? "");
   const [ownerId, setOwnerId] = useState(task?.owner_id ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -21,6 +23,7 @@ export function TaskForm({ task, onSaved, submitLabel }: { task?: Task; onSaved:
   useEffect(() => {
     api.get<Person[]>("/users/directory").then((p) => setPeople(p.filter((x) => x.role !== "founder"))).catch(() => null);
     api.get<Hat[]>("/hats").then(setHats).catch(() => null);
+    api.get<Objective[]>("/objectives").then(setObjectives).catch(() => null);
   }, []);
 
   function pickHat(id: string) {
@@ -44,6 +47,7 @@ export function TaskForm({ task, onSaved, submitLabel }: { task?: Task; onSaved:
       priority: s("priority") ?? "normal",
       effort_size: s("effort_size"),
       due_on: s("due_on"),
+      objective_id: s("objective_id"),
     };
     if (ownerId) body.owner_id = ownerId;
     setBusy(true);
@@ -101,6 +105,13 @@ export function TaskForm({ task, onSaved, submitLabel }: { task?: Task; onSaved:
           </select>
         </label>
       </div>
+      <label className="flex flex-col gap-1 text-sm font-medium">
+        Serves objective
+        <select name="objective_id" defaultValue={task?.objective_id ?? ""} className={field}>
+          <option value="">None</option>
+          {objectives.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}
+        </select>
+      </label>
       <label className="flex flex-col gap-1 text-sm font-medium">
         Done means
         <input name="definition_of_done" maxLength={1000} defaultValue={task?.definition_of_done ?? ""} placeholder="e.g. Quote PDF sent and client replied" className={field} />

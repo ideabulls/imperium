@@ -12,6 +12,9 @@ export type Task = {
   priority: "low" | "normal" | "high" | "urgent";
   effort_size: string | null;
   source: string;
+  objective_id: string | null;
+  objective_title: string | null;
+  meeting_id: string | null;
   due_on: string | null;
   original_due_on: string | null;
   slip_count: number;

@@ -11,6 +11,8 @@ export const NAV: NavItem[] = [
   { href: "/today", label: "Today", roles: ["employee", "manager"] },
   { href: "/instructions", label: "Instructions", roles: ["founder", "employee", "manager"] },
   { href: "/tasks", label: "Tasks", roles: ["founder", "employee", "manager"] },
+  { href: "/objectives", label: "Objectives", roles: ["founder", "employee", "manager"] },
+  { href: "/meetings", label: "Meetings", roles: ["founder", "employee", "manager"] },
   { href: "/week", label: "Week", roles: ["founder", "employee", "manager"] },
   { href: "/calendar", label: "Calendar", roles: ["founder", "employee", "manager"] },
   { href: "/responsibilities", label: "Areas", roles: ["founder"] },

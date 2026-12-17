@@ -13,6 +13,7 @@ type Column = {
   owner_id: string | null;
   owner_name: string;
   open: number;
+  load: number;
   overdue: number;
   blocked: number;
   awaiting_ack: number;
@@ -70,11 +71,18 @@ function Board({ readOnly }: { readOnly: boolean }) {
   if (error) return <ErrorNote message={error} />;
   if (!cols) return <Empty>Loading…</Empty>;
   if (cols.length === 0) return <Empty>No staff accounts yet. Add them under People.</Empty>;
+  const maxLoad = Math.max(12, ...cols.map((c) => c.load));
   return (
     <div className="flex flex-col gap-4">
       {readOnly ? <p className="text-sm text-muted">Coordinator view: you can see everyone&apos;s tasks; only Bimad changes them.</p> : null}
       {cols.map((c) => (
         <Card key={c.owner_id ?? "none"} title={c.owner_name}>
+          <div className="mb-2 flex items-center gap-2 text-xs text-muted" title="Load: small task 1, medium 3, large 8, size not set 2">
+            <span className="w-16">Load {c.load}</span>
+            <div className="h-2 flex-1 overflow-hidden rounded bg-line">
+              <div className={`h-full ${c.load > 16 ? "bg-risk" : c.load > 10 ? "bg-warn" : "bg-ok"}`} style={{ width: `${Math.min(100, (100 * c.load) / maxLoad)}%` }} />
+            </div>
+          </div>
           <p className="mb-1 flex flex-wrap gap-3 text-xs text-muted">
             <span>{c.open} open</span>
             {c.awaiting_ack ? <span>{c.awaiting_ack} not acknowledged</span> : null}

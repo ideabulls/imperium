@@ -42,6 +42,9 @@ class Task(BaseModel):
     priority: str
     effort_size: str | None
     source: str
+    objective_id: UUID | None
+    objective_title: str | None
+    meeting_id: UUID | None
     due_on: date | None
     original_due_on: date | None
     slip_count: int
@@ -87,6 +90,7 @@ class TaskCreate(BaseModel):
     priority: Priority = "normal"
     effort_size: Effort | None = None
     due_on: date | None = None
+    objective_id: UUID | None = None
 
 
 class TaskPatch(BaseModel):
@@ -98,6 +102,7 @@ class TaskPatch(BaseModel):
     priority: Priority | None = None
     effort_size: Effort | None = None
     due_on: date | None = None
+    objective_id: UUID | None = None
 
 
 Action = Literal[
@@ -141,6 +146,7 @@ _SELECT = """
 select t.*, t.state::text as state, t.priority::text as priority,
        t.effort_size::text as effort_size,
        h.name as hat_name, o.full_name as owner_name, b.full_name as blocked_by_name,
+       obj.title as objective_title,
        (t.due_on is not null and t.due_on < $1
         and t.state not in ('done', 'verified', 'cancelled')) as overdue,
        (t.state = 'assigned' and t.ack_due_at is not null and t.ack_due_at < now()) as ack_overdue
@@ -148,6 +154,7 @@ select t.*, t.state::text as state, t.priority::text as priority,
   left join core.hats h on h.id = t.hat_id
   left join core.users o on o.id = t.owner_id
   left join core.users b on b.id = t.blocked_by_user_id
+  left join work.objectives obj on obj.id = t.objective_id
 """
 
 
@@ -300,7 +307,11 @@ class BoardColumn(BaseModel):
     blocked: int
     awaiting_ack: int
     done_awaiting_verify: int
+    load: int
     tasks: list[Task]
+
+
+EFFORT_POINTS = {"small": 1, "medium": 3, "large": 8}
 
 
 @router.get("/board", response_model=list[BoardColumn])
@@ -331,6 +342,9 @@ async def board(_: CoordinatorOrFounder) -> list[BoardColumn]:
                 blocked=sum(t.state == "blocked" for t in mine),
                 awaiting_ack=sum(t.state == "assigned" for t in mine),
                 done_awaiting_verify=sum(t.state == "done" for t in mine),
+                load=sum(
+                    EFFORT_POINTS.get(t.effort_size or "", 2) for t in mine if t.state in OPEN
+                ),
                 tasks=mine,
             )
         )
@@ -427,9 +441,9 @@ async def create_task(body: TaskCreate, user: Founder, request: Request) -> Task
         r = await conn.fetchrow(
             """insert into work.tasks (title, description, definition_of_done, owner_id, hat_id,
                    priority, effort_size, due_on, original_due_on, state, assigned_at,
-                   ack_due_at, created_by)
+                   ack_due_at, created_by, objective_id)
                values ($1, $2, $3, $4, $5, $6::work.task_priority, $7::work.effort_size, $8, $8,
-                       $9::work.task_state, $10, $11, $12)
+                       $9::work.task_state, $10, $11, $12, $13)
                returning id, number""",
             body.title.strip(),
             body.description,
@@ -443,6 +457,7 @@ async def create_task(body: TaskCreate, user: Founder, request: Request) -> Task
             assigned_at,
             ack_due,
             user.id,
+            body.objective_id,
         )
         await _event(conn, r["id"], user.id, "created", None, state)
         await _notify(
@@ -474,6 +489,7 @@ async def edit_task(task_id: UUID, body: TaskPatch, user: Founder, request: Requ
             "hat_id",
             "priority",
             "effort_size",
+            "objective_id",
         ):
             if k in changes and changes[k] != t[k]:
                 sets[k] = changes[k]

@@ -24,7 +24,9 @@ from app.modules.health.router import router as health_router
 from app.modules.instructions.router import router as instructions_router
 from app.modules.internal.router import router as internal_router
 from app.modules.kpis.router import router as kpis_router
+from app.modules.meetings.router import router as meetings_router
 from app.modules.notifications.router import router as notifications_router
+from app.modules.objectives.router import router as objectives_router
 from app.modules.queue.router import router as queue_router
 from app.modules.radar.router import router as radar_router
 from app.modules.settings.router import router as settings_router
@@ -98,6 +100,8 @@ def create_app(
         kpis_router,
         radar_router,
         settings_router,
+        objectives_router,
+        meetings_router,
     ):
         app.include_router(r, prefix=API_PREFIX)
     app.include_router(internal_router)

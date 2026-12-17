@@ -79,6 +79,7 @@ export default function TaskPage() {
   const facts: [string, string][] = [
     ["Owner", t.owner_name ?? "Not assigned"],
     ["Area", t.hat_name ?? "—"],
+    ["Objective", t.objective_title ?? "—"],
     ["Due", `${fmtDay(t.due_on)}${t.slip_count ? ` (moved ${t.slip_count}×, first ${fmtDay(t.original_due_on)})` : ""}`],
     ["Priority", t.priority],
   ];

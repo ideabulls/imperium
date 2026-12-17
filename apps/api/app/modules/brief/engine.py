@@ -205,7 +205,30 @@ async def collect(conn: asyncpg.Connection, day: date) -> dict[str, Any]:
              left join core.users u on u.id = e.subject_user_id
             where e.status = 'open' order by e.level desc"""
     )
+    krs = await conn.fetch(
+        """select o.title as objective, k.title, k.status, k.current_value, k.target_value,
+                  k.unit, u.full_name as owner
+             from work.key_results k join work.objectives o on o.id = k.objective_id
+             left join core.users u on u.id = o.owner_id
+            where o.status = 'active' and k.status in ('at_risk', 'off_track')"""
+    )
+    proposed = await conn.fetch(
+        "select title, decision from work.decisions where status = 'proposed' order by created_at"
+    )
     return {
+        "key_results_at_risk": [
+            {
+                "objective": k["objective"],
+                "key_result": k["title"],
+                "status": k["status"],
+                "now": k["current_value"],
+                "target": k["target_value"],
+                "unit": k["unit"],
+                "owner": k["owner"],
+            }
+            for k in krs
+        ],
+        "decisions_to_confirm": [dict(d) for d in proposed],
         "open_escalations": [
             {"level": f"L{x['level']}", "title": x["title"], "person": x["full_name"]}
             for x in escalations
@@ -263,6 +286,15 @@ def rules_sections(facts: dict[str, Any]) -> list[dict[str, Any]]:
     for e in facts.get("open_escalations", []):
         if e["level"] in ("L2", "L3"):
             s["risks"].append({"text": f"{e['level']}: {e['title']}", "person": e["person"]})
+    for k in facts.get("key_results_at_risk", []):
+        s["risks"].append(
+            {
+                "text": f"{k['objective']}: '{k['key_result']}' is {k['status'].replace('_', ' ')}",
+                "person": k["owner"],
+            }
+        )
+    for d in facts.get("decisions_to_confirm", []):
+        s["decisions"].append({"text": f"Confirm decision: {d['title']}", "person": None})
     for f in facts["followups_answered"]:
         s["followups"].append({"text": f"{f['question']} → {f['answer']}", "person": f["person"]})
     return [{"key": k, "title": SECTIONS[k], "items": v} for k, v in s.items() if v]
