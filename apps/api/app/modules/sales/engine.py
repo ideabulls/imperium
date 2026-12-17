@@ -756,7 +756,7 @@ async def push_approved() -> str:
             records.append(crm_record(r, contacts, evidence))
             keep.append(r)
     try:
-        res = await crm.bulk_insert(records)
+        res = await crm.insert_each(records)
     except (crm.CrmError, Exception) as e:  # noqa: BLE001
         async with db.transaction() as conn:
             await conn.execute(
