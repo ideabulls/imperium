@@ -139,3 +139,28 @@ def test_founder_leave_banner(api: TestClient) -> None:
     assert shown[0]["note"] == "Travel"
     api.post(f"/api/v1/availability/founder-leave/{r.json()['id']}/cancel", headers=h(f))
     assert api.get("/api/v1/availability/founder-leave", headers=h(at)).json() == []
+
+
+def test_create_and_archive_area(api: TestClient) -> None:
+    f = founder_session(api)["access_token"]
+    abdul, at = staff(api, f, "Abdul")
+    body = {
+        "name": "Digital marketing",
+        "questions": ["Which campaigns ran yesterday, and results?"],
+    }
+    assert api.post("/api/v1/hats", headers=h(at), json=body).status_code == 403
+    hat = api.post("/api/v1/hats", headers=h(f), json=body).json()
+    assert hat["key"] == "digital_marketing"
+    assert api.post("/api/v1/hats", headers=h(f), json=body).status_code == 409
+    qs = api.put(
+        f"/api/v1/hats/{hat['id']}/questions",
+        headers=h(f),
+        json={"questions": ["Leads from ads this week?", "Posts published yesterday?"]},
+    ).json()
+    assert api.get(f"/api/v1/hats/{hat['id']}/questions", headers=h(f)).json() == qs
+    api.put(f"/api/v1/hats/{hat['id']}/assignment", headers=h(f), json={"owner_id": abdul})
+    t = api.get("/api/v1/checkins/today", headers=h(at)).json()
+    if t["status"] == "open":
+        assert any(i["hat_name"] == "Digital marketing" for i in t["items"])
+    api.patch(f"/api/v1/hats/{hat['id']}", headers=h(f), json={"archived": True})
+    assert all(x["id"] != hat["id"] for x in api.get("/api/v1/hats", headers=h(f)).json())
