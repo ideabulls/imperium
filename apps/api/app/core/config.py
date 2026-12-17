@@ -40,7 +40,7 @@ class Settings(BaseSettings):
 
     anthropic_api_key: str | None = None
     ai_monthly_cap_usd: float = 100.0
-    ai_live_calls: bool = False
+    ai_live_calls: bool | None = None  # default: on when a key is set outside tests
 
     timezone: str = "Africa/Lagos"
 

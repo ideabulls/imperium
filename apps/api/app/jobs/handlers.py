@@ -143,6 +143,15 @@ async def afternoon_escalations(payload: dict[str, Any]) -> str:
     return f"{n} escalations"
 
 
+async def deadline_and_analysis(payload: dict[str, Any]) -> str:
+    from app.modules.brief.engine import run_analysis
+
+    first = await checkin_deadline(payload)
+    if first == "not a working day":
+        return first
+    return f"{first}; {await run_analysis(_day(payload))}"
+
+
 async def midnight(payload: dict[str, Any]) -> str:
     """Close the previous day: open check-ins become missed."""
     yesterday = _day(payload) - timedelta(days=1)
@@ -185,7 +194,7 @@ async def audit_verify(payload: dict[str, Any]) -> str:
 
 HANDLERS: dict[str, Handler] = {
     "checkin.build": build_checkins,
-    "analysis.start": checkin_deadline,
+    "analysis.start": deadline_and_analysis,
     "day.midnight": midnight,
     "reminders.midday": midday_reminders,
     "reminders.afternoon": afternoon_escalations,

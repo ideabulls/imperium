@@ -54,7 +54,7 @@ async def run_jobs(budget_seconds: float = 60) -> int:
     ran = 0
     while time.monotonic() - started < budget_seconds:
         async with db.connection() as conn:
-            job = await conn.fetchrow("select * from ops.claim_job(120)")
+            job = await conn.fetchrow("select * from ops.claim_job(600)")
         if job is None or job["id"] is None:
             break
         handler = HANDLERS.get(job["kind"])

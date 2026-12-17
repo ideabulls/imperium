@@ -5,6 +5,7 @@ export type NavItem = { href: string; label: string; roles: Role[] };
 // Employee workspace and founder screens from the consolidated design (sections B and C).
 export const NAV: NavItem[] = [
   { href: "/radar", label: "Radar", roles: ["founder"] },
+  { href: "/brief", label: "Brief", roles: ["founder"] },
   { href: "/queue", label: "Queue", roles: ["founder"] },
   { href: "/today", label: "Today", roles: ["employee", "manager"] },
   { href: "/instructions", label: "Instructions", roles: ["founder", "employee", "manager"] },
