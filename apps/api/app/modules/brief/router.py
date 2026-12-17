@@ -40,12 +40,16 @@ class BriefPage(BaseModel):
     ai_available: bool
     month_spent_usd: float
     month_cap_usd: float
+    sales: dict[str, Any] | None = None
 
 
 async def _page(day: date) -> BriefPage:
     async with db.connection() as conn:
         b = await conn.fetchrow("select * from work.briefs where day = $1", day)
         pending = await conn.fetchval("select count(*) from ai.drafts where status = 'draft'")
+        from app.modules.sales.engine import summary as sales_summary
+
+        sales = await sales_summary(conn)
     left = await gateway.budget_left_usd()
     cap = float(get_settings().ai_monthly_cap_usd)
     brief = None
@@ -72,6 +76,7 @@ async def _page(day: date) -> BriefPage:
         ai_available=gateway.live(),
         month_spent_usd=round(cap - left, 2),
         month_cap_usd=cap,
+        sales=sales if sales["enabled"] or sum(sales["by_status"].values()) else None,
     )
 
 

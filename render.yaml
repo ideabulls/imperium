@@ -32,3 +32,5 @@ services:
         value: "100"
       - key: AI_LIVE_CALLS
         value: "true"
+      - key: OPERAPLEX_JOYV_PASSWORD
+        sync: false

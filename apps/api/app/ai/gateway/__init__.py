@@ -22,7 +22,14 @@ CAPABILITIES: dict[str, int] = {
     "task.suggest": 3,
     "ask.answer": 1,
     "report.weekly": 1,
+    "sales.discover": 1,
+    "sales.research": 1,
 }
+
+# Web search is billed per search on top of tokens (USD 10 per 1,000).
+SEARCH_USD_MICROS = 10_000
+# Capabilities with their own monthly sub-cap inside the total cap: prefix -> setting.
+SUB_CAPS: dict[str, tuple[str, float]] = {"sales.": ("sales_intel_monthly_cap_usd", 35.0)}
 
 # USD micros per token (input, output). Unknown models are priced as Opus.
 PRICES: dict[str, tuple[float, float]] = {
@@ -57,9 +64,9 @@ def live() -> bool:
     return s.app_env in ("staging", "production", "local")
 
 
-def _cost(model: str, inp: int, out: int) -> int:
+def _cost(model: str, inp: int, out: int, searches: int = 0, discount: float = 1.0) -> int:
     pi, po = PRICES.get(model, PRICES["claude-opus-5-5"])
-    return int(inp * pi + out * po)
+    return int((inp * pi + out * po) * discount) + searches * SEARCH_USD_MICROS
 
 
 async def _setting(key: str, default: Any) -> Any:
@@ -76,8 +83,10 @@ async def _ledger(
     out: int = 0,
     ms: int | None = None,
     error: str | None = None,
+    searches: int = 0,
+    discount: float = 1.0,
 ) -> Any:
-    cost = _cost(model, inp, out) if model else 0
+    cost = _cost(model, inp, out, searches, discount) if model else 0
     today = clock.now_wat().date()
     month = date(today.year, today.month, 1)
     async with db.transaction() as conn:
@@ -158,9 +167,24 @@ async def budget_left_usd() -> float:
     return get_settings().ai_monthly_cap_usd - (spent or 0) / 1_000_000
 
 
-async def run[T: BaseModel](
-    capability: str, system: str, prompt: str, schema: type[T], max_tokens: int = 16000
-) -> AIResult:
+async def sub_cap_left_usd(capability: str) -> float | None:
+    """What is left of the capability's own monthly cap, or None if it has none."""
+    for prefix, (key, default) in SUB_CAPS.items():
+        if capability.startswith(prefix):
+            cap = float(await _setting(key, default))
+            today = clock.now_wat().date()
+            async with db.connection() as conn:
+                spent = await conn.fetchval(
+                    """select coalesce(sum(cost_usd_micros), 0) from ops.cost_daily
+                        where day >= $1 and capability_key like $2""",
+                    date(today.year, today.month, 1),
+                    prefix + "%",
+                )
+            return cap - int(spent) / 1_000_000
+    return None
+
+
+async def _guard(capability: str) -> None:
     min_phase = CAPABILITIES.get(capability)
     if min_phase is None:
         raise AIRefused("failure", f"Unknown capability {capability}")
@@ -171,9 +195,18 @@ async def run[T: BaseModel](
     if await budget_left_usd() <= 0.05:
         await _ledger(capability, None, "refused_budget")
         raise AIRefused("refused_budget", "Monthly AI budget is used up")
+    sub = await sub_cap_left_usd(capability)
+    if sub is not None and sub <= 0.05:
+        await _ledger(capability, None, "refused_budget")
+        raise AIRefused("refused_budget", "This feature's monthly AI budget is used up")
     if not live():
         raise AIRefused("failure", "AI calls are off (no key set)")
 
+
+async def run[T: BaseModel](
+    capability: str, system: str, prompt: str, schema: type[T], max_tokens: int = 16000
+) -> AIResult:
+    await _guard(capability)
     model = str(await _setting("ai_model", "claude-opus-5-5"))
     effort = str(await _setting("ai_effort", "medium"))
     client = anthropic.AsyncAnthropic(api_key=get_settings().anthropic_api_key, timeout=240)
@@ -203,3 +236,187 @@ async def run[T: BaseModel](
         raise AIRefused("failure", f"No usable answer (stop_reason={resp.stop_reason})")
     run_id = await _ledger(capability, resp.model, "success", inp, out, ms)
     return AIResult(resp.parsed_output, resp.model, _cost(resp.model, inp, out), run_id)
+
+
+# Web research -----------------------------------------------------------------
+# Claude with the web search and web fetch server tools, returning a schema.
+# Used by Sales Intelligence. Live calls resume a paused turn a few times;
+# batch calls run overnight at half the token price.
+
+
+def web_tools(max_searches: int, max_fetches: int) -> list[dict[str, Any]]:
+    return [
+        {"type": "web_search_20260318", "name": "web_search", "max_uses": max_searches},
+        {"type": "web_fetch_20260318", "name": "web_fetch", "max_uses": max_fetches},
+    ]
+
+
+def _block_dicts(content: Any) -> list[dict[str, Any]]:
+    """Content blocks as plain dicts to send back unchanged after a pause."""
+    out = []
+    for b in content:
+        d = b.model_dump(mode="json", exclude_none=True) if hasattr(b, "model_dump") else dict(b)
+        d.pop("parsed_output", None)
+        out.append(d)
+    return out
+
+
+def _searches(usage: Any) -> int:
+    stu = getattr(usage, "server_tool_use", None)
+    return int(getattr(stu, "web_search_requests", 0) or 0) if stu else 0
+
+
+@dataclass
+class WebResult:
+    parsed: Any
+    model: str
+    cost_usd_micros: int
+    searches: int
+    paused_content: list[dict[str, Any]] | None = None
+
+
+async def research[T: BaseModel](
+    capability: str,
+    system: str,
+    prompt: str,
+    schema: type[T],
+    max_searches: int = 8,
+    max_fetches: int = 4,
+    max_tokens: int = 32000,
+    resumes: int = 3,
+) -> WebResult:
+    await _guard(capability)
+    model = str(await _setting("ai_model", "claude-opus-5-5"))
+    effort = str(await _setting("ai_effort", "medium"))
+    client = anthropic.AsyncAnthropic(api_key=get_settings().anthropic_api_key, timeout=600)
+    messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
+    container: str | None = None
+    total_cost = total_searches = 0
+    started = time.monotonic()
+    for _ in range(resumes + 1):
+        extra: dict[str, Any] = {"container": container} if container else {}
+        try:
+            resp = await client.beta.messages.parse(
+                model=model,
+                max_tokens=max_tokens,
+                system=system,
+                messages=messages,  # type: ignore[arg-type]
+                tools=web_tools(max_searches, max_fetches),  # type: ignore[arg-type]
+                output_config={"effort": effort},  # type: ignore[arg-type]
+                output_format=schema,
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+                **extra,
+            )
+        except anthropic.APIError as e:
+            ms = int((time.monotonic() - started) * 1000)
+            await _ledger(
+                capability, model, "failure", ms=ms, error=f"{type(e).__name__}: {e}"[:500]
+            )
+            log.error("ai.failed", capability=capability, error=str(e))
+            raise AIRefused("failure", "Claude call failed") from e
+        ms = int((time.monotonic() - started) * 1000)
+        inp, out, n = resp.usage.input_tokens, resp.usage.output_tokens, _searches(resp.usage)
+        total_cost += _cost(resp.model, inp, out, n)
+        total_searches += n
+        if getattr(resp, "container", None) is not None:
+            container = resp.container.id  # type: ignore[union-attr]
+        if resp.stop_reason == "pause_turn":
+            await _ledger(capability, resp.model, "success", inp, out, ms, searches=n)
+            messages.append({"role": "assistant", "content": _block_dicts(resp.content)})
+            continue
+        if resp.stop_reason == "refusal" or resp.parsed_output is None:
+            await _ledger(
+                capability,
+                resp.model,
+                "failure",
+                inp,
+                out,
+                ms,
+                f"stop_reason={resp.stop_reason}",
+                searches=n,
+            )
+            raise AIRefused("failure", f"No usable answer (stop_reason={resp.stop_reason})")
+        await _ledger(capability, resp.model, "success", inp, out, ms, searches=n)
+        return WebResult(resp.parsed_output, resp.model, total_cost, total_searches)
+    raise AIRefused("failure", "Research did not finish after several resumes")
+
+
+async def batch_submit(
+    capability: str,
+    system: str,
+    schema: type[BaseModel],
+    items: list[tuple[str, list[dict[str, Any]]]],
+    max_searches: int = 8,
+    max_fetches: int = 4,
+    max_tokens: int = 32000,
+) -> str:
+    """Submit (custom_id, messages) pairs as one batch; returns the batch id."""
+    await _guard(capability)
+    model = str(await _setting("ai_model", "claude-opus-5-5"))
+    effort = str(await _setting("ai_effort", "medium"))
+    fmt = {"type": "json_schema", "schema": anthropic.transform_schema(schema)}
+    client = anthropic.AsyncAnthropic(api_key=get_settings().anthropic_api_key, timeout=120)
+    requests = [
+        {
+            "custom_id": cid,
+            "params": {
+                "model": model,
+                "max_tokens": max_tokens,
+                "system": system,
+                "messages": msgs,
+                "tools": web_tools(max_searches, max_fetches),
+                "output_config": {"effort": effort, "format": fmt},
+            },
+        }
+        for cid, msgs in items
+    ]
+    try:
+        b = await client.beta.messages.batches.create(requests=requests)  # type: ignore[arg-type]
+    except anthropic.APIError as e:
+        await _ledger(capability, model, "failure", error=f"{type(e).__name__}: {e}"[:500])
+        raise AIRefused("failure", "Batch submit failed") from e
+    return str(b.id)
+
+
+async def batch_collect[T: BaseModel](
+    capability: str, batch_id: str, schema: type[T]
+) -> dict[str, WebResult | str] | None:
+    """None while the batch runs; then custom_id -> WebResult, or an error string.
+    A paused request comes back as a WebResult with paused_content set."""
+    client = anthropic.AsyncAnthropic(api_key=get_settings().anthropic_api_key, timeout=120)
+    b = await client.beta.messages.batches.retrieve(batch_id)
+    if b.processing_status != "ended":
+        return None
+    out: dict[str, WebResult | str] = {}
+    async for r in await client.beta.messages.batches.results(batch_id):
+        res = r.result
+        if res.type != "succeeded":
+            out[r.custom_id] = f"batch result {res.type}"
+            continue
+        m = res.message
+        inp, o, n = m.usage.input_tokens, m.usage.output_tokens, _searches(m.usage)
+        cost = _cost(m.model, inp, o, n, discount=0.5)
+        if m.stop_reason == "pause_turn":
+            await _ledger(capability, m.model, "success", inp, o, searches=n, discount=0.5)
+            out[r.custom_id] = WebResult(None, m.model, cost, n, _block_dicts(m.content))
+            continue
+        text = "".join(getattr(c, "text", "") for c in m.content if c.type == "text")
+        try:
+            parsed = schema.model_validate_json(text)
+        except ValueError as e:
+            await _ledger(
+                capability,
+                m.model,
+                "failure",
+                inp,
+                o,
+                error=f"unparsable: {e}"[:500],
+                searches=n,
+                discount=0.5,
+            )
+            out[r.custom_id] = f"unparsable answer (stop_reason={m.stop_reason})"
+            continue
+        await _ledger(capability, m.model, "success", inp, o, searches=n, discount=0.5)
+        out[r.custom_id] = WebResult(parsed, m.model, cost, n)
+    return out

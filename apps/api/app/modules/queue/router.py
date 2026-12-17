@@ -77,6 +77,10 @@ async def _apply(
         from app.modules.brain.ask import apply_answer
 
         await apply_answer(conn, d["id"], body, by)
+    elif cap == "sales.prospect":
+        from app.modules.sales.engine import apply_approval
+
+        await apply_approval(conn, body)
     elif cap == "followup.question":
         await create_followup(
             conn, UUID(str(body["user_id"])), str(body["question"]), by, draft_id=d["id"]
@@ -109,6 +113,10 @@ async def _decide(
             from app.modules.brain.ask import reject_answer
 
             await reject_answer(conn, d["body"])
+        elif d["capability_key"] == "sales.prospect":
+            from app.modules.sales.engine import apply_rejection
+
+            await apply_rejection(conn, d["body"], body.reason)
     else:
         status = "edited_approved" if body.edited_body else "approved"
         await _apply(conn, d, body.edited_body or d["body"], user.id)
