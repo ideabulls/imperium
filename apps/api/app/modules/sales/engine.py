@@ -777,6 +777,16 @@ async def push_approved() -> str:
                 )
         raise
     dupes = {str(n).lower() for n in res.get("duplicateNames") or []}
+    errors: list[dict[str, Any]] = list(res.get("errors") or [])
+    refused = {str(e["name"]).lower(): e["error"] for e in errors if e.get("name")}
+    unnamed = [e["error"] for e in errors if not e.get("name")]
+    rest = [r for r in keep if r["name"].lower() not in dupes | refused.keys()]
+    if unnamed and int(res["inserted"]) < len(rest):
+        # Operaplex refused some records without naming them: treat every record it did
+        # not clearly accept as refused, so nothing is marked sent that never arrived.
+        # A record that did arrive comes back as a duplicate on the next push.
+        for r in rest:
+            refused[r["name"].lower()] = "; ".join(unnamed)
     today = clock.now_wat().date()
     async with db.transaction() as conn:
         founder = await conn.fetchval(
@@ -786,8 +796,18 @@ async def push_approved() -> str:
             conn, str(await setting(conn, "sales_validator_name", "Joy"))
         )
         owner = await _staff_by_name(conn, str(await setting(conn, "sales_owner_name", "Abdul")))
-        pushed = [r for r in keep if r["name"].lower() not in dupes]
+        pushed = [r for r in keep if r["name"].lower() not in dupes | refused.keys()]
         for r in keep:
+            why = refused.get(r["name"].lower())
+            if why is not None:
+                # Back to researched so Bimad can fix it and approve again.
+                await conn.execute(
+                    """update sales.companies set status = 'researched', crm_note = $2
+                        where id = $1""",
+                    r["id"],
+                    f"NOT added: Operaplex refused it ({why})"[:500],
+                )
+                continue
             dup = r["name"].lower() in dupes
             await conn.execute(
                 """update sales.companies set status = $2, pushed_at = now(), crm_note = $3
@@ -833,7 +853,12 @@ async def push_approved() -> str:
             res,
             task_id,
         )
-    return f"pushed {res['inserted']}, duplicates {res['duplicates']}"
+    msg = f"Added {res['inserted']} to the CRM pool"
+    if dupes:
+        msg += f"; skipped as already in the pool: {', '.join(sorted(dupes))}"
+    if refused:
+        msg += "; refused by Operaplex: " + "; ".join(f"{n} ({w})" for n, w in refused.items())
+    return msg
 
 
 async def collect_and_push(day: date | None = None) -> str:

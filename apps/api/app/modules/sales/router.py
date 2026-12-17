@@ -426,10 +426,18 @@ async def crm_check(_: Founder) -> dict[str, Any]:
 
 @router.post("/push", status_code=202)
 async def push_now(user: Founder, request: Request, tasks: BackgroundTasks) -> dict[str, str]:
+    """Pushes approved companies now and says what Operaplex did with each one;
+    overnight batch results are collected in the background."""
     async with db.transaction() as conn:
         await write_audit(conn, user.actor(request), "sales.push_now", "sales", None)
-    tasks.add_task(engine.collect_and_push)
-    return {"status": "started"}
+    tasks.add_task(engine.collect_batches)
+    try:
+        msg = await engine.push_approved()
+    except crm.CrmError as e:
+        msg = f"Push failed: {e}"
+    except Exception:  # noqa: BLE001
+        msg = "Push failed: Operaplex could not be reached"
+    return {"status": "done", "message": msg[:1000]}
 
 
 @router.post("/pool-import")

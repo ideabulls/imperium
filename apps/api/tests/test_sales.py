@@ -428,3 +428,28 @@ def test_manual_approve_any_priority(api: TestClient, monkeypatch: pytest.Monkey
     assert api.get(f"/api/v1/sales/companies/{cid}", headers=h(f)).json()["status"] == "pushed"
     again = api.post(f"/api/v1/sales/companies/{cid}/approve", headers=h(f))
     assert again.json()["status"] == "approved"
+
+    # A record Operaplex refuses is never marked sent: it goes back to researched
+    # with the reason, and the push says so.
+    async def refusing_bulk(records: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "inserted": 0,
+            "skipped": 1,
+            "duplicates": 0,
+            "duplicateNames": [],
+            "errors": [{"name": None, "error": "imperiumResearch too long"}],
+        }
+
+    monkeypatch.setattr(crm, "bulk_insert", refusing_bulk)
+    msg = api.post("/api/v1/sales/push", headers=h(f)).json()["message"]
+    assert "refused by Operaplex" in msg and "imperiumResearch too long" in msg
+    c = api.get(f"/api/v1/sales/companies/{cid}", headers=h(f)).json()
+    assert c["status"] == "researched" and c["crm_note"].startswith("NOT added")
+    assert api.post(f"/api/v1/sales/companies/{cid}/approve", headers=h(f)).status_code == 200
+
+
+def test_crm_error_names() -> None:
+    batch = [{"name": "A Ltd"}, {"name": "B Ltd"}]
+    assert crm._error({"index": 1, "message": "bad"}, batch) == {"name": "B Ltd", "error": "bad"}
+    assert crm._error({"name": "A Ltd", "error": "x"}, batch)["name"] == "A Ltd"
+    assert crm._error("oops", batch) == {"name": None, "error": "oops"}
