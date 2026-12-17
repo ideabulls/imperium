@@ -575,7 +575,62 @@ async def weekly_discover(day: date) -> str:
 # CRM push ----------------------------------------------------------------------
 
 
-def crm_record(c: asyncpg.Record, contacts: list[asyncpg.Record]) -> dict[str, Any]:
+def research_text(
+    c: asyncpg.Record, contacts: list[asyncpg.Record], evidence: list[asyncpg.Record]
+) -> str:
+    """The full research for the CRM's Imperium Research column (plain text)."""
+    today = clock.now_wat().date().isoformat()
+    lines = [
+        f"IMPERIUM SALES INTELLIGENCE: {c['name']}",
+        f"Prepared {today}. Public web research; labels show fact, assumption or unverified.",
+        "",
+        f"Website: {c['website'] or '-'}",
+        f"Industry: {c['industry'] or '-'} | Location: {c['location'] or '-'}",
+        f"Priority {c['priority']} | Fit {c['fit']} | Intent {c['intent']} | "
+        f"Combined {c['combined']} (Fit 60% + Intent 40%)",
+        "",
+        "PROFILE",
+        c["profile"] or "-",
+        "",
+        "LIKELY NEEDS AND AFROSHINE PRODUCTS",
+    ]
+    lines += [
+        f"- {n['need']} -> {n['product']} ({n['strength']})" for n in (c["requirements"] or [])
+    ] or ["- none evidenced"]
+    lines += ["", "DECISION-MAKERS AND CONTACTS"]
+    lines += [
+        "- "
+        + ", ".join(x for x in (k["name"] or "Company channel", k["title"], k["value"]) if x)
+        + f" [{k['verification']}]"
+        + (f" source: {k['source_url']}" if k["source_url"] else "")
+        for k in contacts
+    ] or ["- no sourced contacts"]
+    lines += ["", "EVIDENCE"]
+    lines += [
+        f"- [{e['label']}{'/' + e['signal_type'] if e['signal_type'] else ''}] {e['claim']} "
+        f"(published {e['published_on'] or 'undated'}, read {e['accessed_on']}) {e['url']}"
+        for e in evidence
+    ] or ["- none"]
+    detail = (c["score_detail"] or {}).get("detail", [])
+    if detail:
+        lines += ["", "HOW THE SCORE WAS BUILT"]
+        lines += [
+            f"- {d['score'].title()} / {d['factor']}: {d['points']}/{d['max']} ({d['why']})"
+            for d in detail
+        ]
+    if c["flags"]:
+        lines += ["", "FLAGS"] + [f"- {f}" for f in c["flags"]]
+    if c["unverified_notes"]:
+        lines += ["", "UNVERIFIED NOTES", c["unverified_notes"]]
+    lines += ["", f"Recommended next action: {c['next_action'] or '-'}"]
+    return "\n".join(lines)[:190_000]
+
+
+def crm_record(
+    c: asyncpg.Record,
+    contacts: list[asyncpg.Record],
+    evidence: list[asyncpg.Record] | None = None,
+) -> dict[str, Any]:
     named = next((k for k in contacts if k["verification"] == "verified" and k["name"]), None)
     email = next(
         (
@@ -620,6 +675,11 @@ def crm_record(c: asyncpg.Record, contacts: list[asyncpg.Record]) -> dict[str, A
         "country": "Nigeria",
         "tags": ["sales-intelligence", f"priority-{str(c['priority']).lower()}", "to-validate"],
         "emailOptOut": False,
+        "imperiumResearch": {
+            "title": f"Sales Intelligence research ({clock.now_wat().date().isoformat()})",
+            "source": "Imperium",
+            "content": research_text(c, contacts, evidence or []),
+        },
     }
 
 
@@ -687,7 +747,12 @@ async def push_approved() -> str:
             contacts = await conn.fetch(
                 "select * from sales.contacts where company_id = $1", r["id"]
             )
-            records.append(crm_record(r, contacts))
+            evidence = await conn.fetch(
+                """select * from sales.evidence where company_id = $1
+                    order by (signal_type is null), published_on desc nulls last""",
+                r["id"],
+            )
+            records.append(crm_record(r, contacts, evidence))
             keep.append(r)
     try:
         res = await crm.bulk_insert(records)

@@ -71,7 +71,14 @@ async def _post(c: httpx.AsyncClient, path: str, body: dict[str, Any]) -> httpx.
 
 async def bulk_insert(records: list[dict[str, Any]]) -> dict[str, Any]:
     """Insert in batches of up to 200. Returns summed counts and duplicate names."""
-    total: dict[str, Any] = {"inserted": 0, "skipped": 0, "duplicates": 0, "duplicateNames": []}
+    total: dict[str, Any] = {
+        "inserted": 0,
+        "skipped": 0,
+        "duplicates": 0,
+        "researchAdded": 0,
+        "duplicateNames": [],
+        "errors": [],
+    }
     async with _client() as c:
         for i in range(0, len(records), BATCH_SIZE):
             r = await _post(c, BULK, {"records": records[i : i + BATCH_SIZE]})
@@ -80,8 +87,9 @@ async def bulk_insert(records: list[dict[str, Any]]) -> dict[str, Any]:
             body = r.json()
             if not body.get("ok"):
                 raise CrmError("Operaplex bulk insert did not succeed")
-            for k in ("inserted", "skipped", "duplicates"):
+            for k in ("inserted", "skipped", "duplicates", "researchAdded"):
                 total[k] += int(body.get(k) or 0)
             total["duplicateNames"] += list(body.get("duplicateNames") or [])
+            total["errors"] += list(body.get("errors") or [])
     log.info("crm.bulk_insert", inserted=total["inserted"], duplicates=total["duplicates"])
     return total

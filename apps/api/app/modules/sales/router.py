@@ -273,7 +273,8 @@ async def approve_for_crm(company_id: UUID, user: Founder, request: Request) -> 
     async with db.transaction() as conn:
         r = await conn.fetchrow(
             f"""update sales.companies set status = 'pending_approval'
-                 where id = $1 and status in ('researched', 'rejected', 'pending_approval')
+                 where id = $1 and status in ('researched', 'rejected', 'pending_approval',
+                                              'pushed', 'validated', 'in_crm')
                  returning {_COLS}""",
             company_id,
         )
