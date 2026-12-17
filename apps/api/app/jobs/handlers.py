@@ -207,7 +207,41 @@ async def audit_verify(payload: dict[str, Any]) -> str:
     return "ok" if broken is None else f"broken at {broken}"
 
 
+async def weekly_report(payload: dict[str, Any]) -> str:
+    from app.modules.reports.engine import build_weekly, week_start_of
+
+    return await build_weekly(week_start_of(_day(payload)))
+
+
+async def knowledge_review(payload: dict[str, Any]) -> str:
+    """Tell the curator about approved knowledge that is due for review."""
+    day = _day(payload)
+    async with db.transaction() as conn:
+        rows = await conn.fetch(
+            """select id, title from knowledge.units
+                where status = 'approved' and review_on = $1""",
+            day,
+        )
+        curators = await conn.fetch(
+            """select id from core.users where status = 'active'
+                and (is_knowledge_curator or role = 'founder')"""
+        )
+        for r in rows:
+            for c in curators:
+                await conn.execute(
+                    """insert into core.notifications (recipient_id, kind, record_type,
+                           record_id, title)
+                       values ($1, 'knowledge.review', 'knowledge_unit', $2, $3)""",
+                    c["id"],
+                    r["id"],
+                    f"Knowledge due for review: {r['title']}",
+                )
+    return f"{len(rows)} due for review"
+
+
 HANDLERS: dict[str, Handler] = {
+    "report.weekly": weekly_report,
+    "brain.review_dates": knowledge_review,
     "checkin.build": build_checkins,
     "analysis.start": deadline_and_analysis,
     "day.midnight": midnight,

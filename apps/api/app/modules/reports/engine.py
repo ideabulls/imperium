@@ -1,0 +1,251 @@
+"""Weekly Executive Report, built Friday 19:00 for Bimad's Saturday review.
+Facts come from the records by rules; Claude (when on) writes the narrative.
+Only Bimad sees it, so it doesn't pass through the queue (like the daily brief)."""
+
+import json
+from datetime import date, timedelta
+from typing import Any, Literal
+
+import asyncpg
+import structlog
+from pydantic import BaseModel, Field
+
+from app.ai import gateway
+from app.core import db
+
+log = structlog.get_logger()
+
+SECTIONS: dict[str, str] = {
+    "wins": "Wins this week",
+    "people": "People and accountability",
+    "objectives": "Objectives and key results",
+    "risks": "Risks and escalations",
+    "decisions": "Decisions made",
+    "knowledge": "Knowledge captured and gaps",
+    "next_week": "Suggested focus for next week",
+}
+SectionKey = Literal["wins", "people", "objectives", "risks", "decisions", "knowledge", "next_week"]
+
+
+class Item(BaseModel):
+    text: str
+    person: str | None = None
+
+
+class Section(BaseModel):
+    key: SectionKey
+    items: list[Item]
+
+
+class AIReport(BaseModel):
+    headline: str = Field(description="One sentence: the week in a line")
+    sections: list[Section]
+
+
+SYSTEM = """You are Imperium, the virtual executive layer of Afroshine (Lagos, under 10 staff).
+Write the Weekly Executive Report for Bimad, the founder, from the week's facts (JSON).
+Be blunt and specific: name people, numbers and task numbers. No praise padding, no ranking of
+people. Use only the facts given. Each item is one or two short sentences. For next_week give at
+most 5 concrete suggestions; Bimad decides."""
+
+
+def week_start_of(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+async def collect(conn: asyncpg.Connection, start: date) -> dict[str, Any]:
+    end = start + timedelta(days=7)
+    people = await conn.fetch(
+        """select u.id, u.full_name,
+              (select count(*) from work.tasks t where t.owner_id = u.id
+                 and t.assigned_at >= $1 and t.assigned_at < $2) as given,
+              (select count(*) from work.tasks t where t.owner_id = u.id
+                 and t.done_at >= $1 and t.done_at < $2) as done,
+              (select count(*) from work.tasks t where t.owner_id = u.id
+                 and t.done_at >= $1 and t.done_at < $2 and t.due_on is not null
+                 and (t.done_at at time zone 'Africa/Lagos')::date > t.due_on) as done_late,
+              (select count(*) from work.tasks t where t.owner_id = u.id
+                 and t.state in ('assigned','acknowledged','in_progress','blocked','pushed_back')
+                 and t.due_on < ($2::date - 1)) as overdue_now,
+              (select count(*) from work.checkins c where c.user_id = u.id
+                 and c.day >= $1 and c.day < $2 and c.status::text like 'submitted%') as checkins,
+              (select count(*) from work.checkins c where c.user_id = u.id
+                 and c.day >= $1 and c.day < $2) as checkins_due
+             from core.users u where u.status = 'active' and u.role <> 'founder'
+            order by u.full_name""",
+        start,
+        end,
+    )
+    verified = await conn.fetch(
+        """select t.number, t.title, u.full_name from work.tasks t
+             left join core.users u on u.id = t.owner_id
+            where t.verified_at >= $1 and t.verified_at < $2 order by t.number""",
+        start,
+        end,
+    )
+    esc = await conn.fetch(
+        """select e.level, e.title, e.status, u.full_name from work.escalations e
+             left join core.users u on u.id = e.subject_user_id
+            where e.opened_at < $2 and (e.status = 'open' or e.resolved_at >= $1)
+            order by e.level desc""",
+        start,
+        end,
+    )
+    krs = await conn.fetch(
+        """select o.title as objective, k.title, k.status, k.current_value, k.target_value, k.unit
+             from work.key_results k join work.objectives o on o.id = k.objective_id
+            where o.status = 'active' order by o.sort_order, k.sort_order"""
+    )
+    decisions = await conn.fetch(
+        """select title, decision, status from work.decisions
+            where decided_on >= $1 and decided_on < $2 order by decided_on, created_at""",
+        start,
+        end,
+    )
+    meetings = await conn.fetchval(
+        "select count(*) from work.meetings where held_on >= $1 and held_on < $2", start, end
+    )
+    knowledge = await conn.fetch(
+        """select title, kind from knowledge.units
+            where approved_at >= $1 and approved_at < $2""",
+        start,
+        end,
+    )
+    gaps = await conn.fetch(
+        "select question from knowledge.gaps where status = 'open' order by created_at limit 10"
+    )
+    waiting = await conn.fetchval("select count(*) from knowledge.units where status = 'submitted'")
+    posts = await conn.fetchval(
+        "select count(*) from knowledge.hub_posts where created_at >= $1 and created_at < $2",
+        start,
+        end,
+    )
+    return {
+        "week": f"{start.isoformat()} to {(end - timedelta(days=1)).isoformat()}",
+        "people": [
+            {k: (str(p[k]) if k == "id" else p[k]) for k in p.keys() if k != "id"} for p in people
+        ],
+        "tasks_verified": [
+            {"number": v["number"], "title": v["title"], "person": v["full_name"]} for v in verified
+        ],
+        "escalations": [
+            {
+                "level": f"L{e['level']}",
+                "title": e["title"],
+                "status": e["status"],
+                "person": e["full_name"],
+            }
+            for e in esc
+        ],
+        "key_results": [dict(k) for k in krs],
+        "decisions": [dict(d) for d in decisions],
+        "meetings_recorded": meetings,
+        "knowledge_approved": [dict(k) for k in knowledge],
+        "knowledge_waiting_approval": waiting,
+        "hub_posts": posts,
+        "open_gaps": [g["question"] for g in gaps],
+    }
+
+
+def rules_sections(f: dict[str, Any]) -> list[dict[str, Any]]:
+    s: dict[str, list[dict[str, Any]]] = {k: [] for k in SECTIONS}
+    for v in f["tasks_verified"]:
+        s["wins"].append({"text": f"#{v['number']} {v['title']} verified", "person": v["person"]})
+    for p in f["people"]:
+        n = p["full_name"]
+        bits = [
+            f"{p['done']} of {p['given']} new tasks done"
+            if p["given"]
+            else f"{p['done']} tasks done"
+        ]
+        if p["done_late"]:
+            bits.append(f"{p['done_late']} late")
+        if p["overdue_now"]:
+            bits.append(f"{p['overdue_now']} overdue now")
+        if p["checkins_due"]:
+            bits.append(f"check-ins {p['checkins']}/{p['checkins_due']}")
+        s["people"].append({"text": f"{n}: " + ", ".join(bits), "person": n})
+    for k in f["key_results"]:
+        tgt = f" of {k['target_value']}" if k["target_value"] is not None else ""
+        s["objectives"].append(
+            {
+                "text": f"{k['objective']}: {k['title']} {k['current_value']}{tgt} "
+                f"{k['unit'] or ''} ({k['status'].replace('_', ' ')})".replace("  ", " "),
+                "person": None,
+            }
+        )
+    for e in f["escalations"]:
+        s["risks"].append(
+            {"text": f"{e['level']} {e['title']} ({e['status']})", "person": e["person"]}
+        )
+    for d in f["decisions"]:
+        s["decisions"].append(
+            {"text": f"{d['title']}: {d['decision']} ({d['status']})", "person": None}
+        )
+    if f["knowledge_approved"] or f["hub_posts"] or f["knowledge_waiting_approval"]:
+        s["knowledge"].append(
+            {
+                "text": f"{len(f['knowledge_approved'])} knowledge items approved, "
+                f"{f['knowledge_waiting_approval']} waiting for you, "
+                f"{f['hub_posts']} Hub posts, {f['meetings_recorded']} meetings recorded",
+                "person": None,
+            }
+        )
+    for g in f["open_gaps"]:
+        s["knowledge"].append({"text": f"Gap: {g}", "person": None})
+    return [{"key": k, "title": SECTIONS[k], "items": v} for k, v in s.items() if v]
+
+
+async def build_weekly(start: date) -> str:
+    async with db.transaction() as conn:
+        await conn.execute(
+            """insert into work.weekly_reports (week_start, status) values ($1, 'running')
+               on conflict (week_start) do update set status = 'running'""",
+            start,
+        )
+        facts = await collect(conn, start)
+    rules = rules_sections(facts)
+    mode, headline, sections, note, cost = "rules", None, rules, None, 0
+    try:
+        res = await gateway.run(
+            "report.weekly",
+            SYSTEM,
+            "The week's facts as JSON:\n" + json.dumps(facts, default=str, ensure_ascii=False),
+            AIReport,
+        )
+        rep: AIReport = res.parsed
+        mode, headline, cost = "ai", rep.headline, res.cost_usd_micros
+        sections = [
+            {"key": x.key, "title": SECTIONS[x.key], "items": [i.model_dump() for i in x.items]}
+            for x in rep.sections
+            if x.items
+        ]
+    except gateway.AIRefused as e:
+        note = str(e)
+        log.info("weekly.rules_only", reason=note)
+    async with db.transaction() as conn:
+        await conn.execute(
+            """update work.weekly_reports set status = 'ready', mode = $2, headline = $3,
+                      sections = $4, facts = $5, ai_note = $6,
+                      cost_usd_micros = cost_usd_micros + $7, generated_at = now(),
+                      reviewed_at = null
+                where week_start = $1""",
+            start,
+            mode,
+            headline,
+            sections,
+            {"rules_sections": rules, "data": facts},
+            note,
+            cost,
+        )
+        founder = await conn.fetchval(
+            "select id from core.users where role = 'founder' and status = 'active' limit 1"
+        )
+        if founder:
+            await conn.execute(
+                """insert into core.notifications (recipient_id, kind, record_type, title)
+                   values ($1, 'report.weekly', 'weekly_report', $2)""",
+                founder,
+                "This week's Executive Report is ready for your Saturday review",
+            )
+    return f"weekly report {start} ({mode})"

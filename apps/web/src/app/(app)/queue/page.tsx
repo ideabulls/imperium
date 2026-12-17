@@ -26,6 +26,7 @@ const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
 
 function mainText(d: Draft) {
   const b = d.body;
+  if (d.capability_key === "ask.answer") return String(b.answer ?? "");
   return String(b.text ?? b.question ?? b.answer ?? JSON.stringify(b));
 }
 
@@ -33,7 +34,7 @@ function DraftCard({ d, onDone }: { d: Draft; onDone: () => void }) {
   const [mode, setMode] = useState<"view" | "edit" | "reject">("view");
   const [text, setText] = useState(mainText(d));
   const [error, setError] = useState<string | null>(null);
-  const key = "text" in d.body ? "text" : "question" in d.body ? "question" : "answer" in d.body ? "answer" : null;
+  const key = d.capability_key === "ask.answer" ? "answer" : "text" in d.body ? "text" : "question" in d.body ? "question" : "answer" in d.body ? "answer" : null;
   async function decide(decision: "approve" | "reject", extra: Record<string, unknown> = {}) {
     setError(null);
     try {
@@ -49,6 +50,7 @@ function DraftCard({ d, onDone }: { d: Draft; onDone: () => void }) {
         <span className={`rounded px-1.5 py-0.5 font-medium ${RISK[d.risk]}`}>{d.risk} risk</span>
         <span>{d.title}</span>
       </p>
+      {d.capability_key === "ask.answer" ? <p className="text-sm text-muted">Question: {String(d.body.question ?? "")}</p> : null}
       <p className="text-sm">{mainText(d)}</p>
       {d.rationale ? <p className="mt-1 text-xs text-muted">Why: {d.rationale}</p> : null}
       <ErrorNote message={error} />

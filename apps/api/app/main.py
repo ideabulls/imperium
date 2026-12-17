@@ -14,6 +14,9 @@ from app.core.tokens import JwksVerifier, TokenVerifier
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.availability.router import router as availability_router
+from app.modules.brain.ask import router as ask_router
+from app.modules.brain.hub import router as hub_router
+from app.modules.brain.knowledge import router as knowledge_router
 from app.modules.brief.router import router as brief_router
 from app.modules.checkins.router import router as checkins_router
 from app.modules.commitments.router import router as commitments_router
@@ -29,6 +32,7 @@ from app.modules.notifications.router import router as notifications_router
 from app.modules.objectives.router import router as objectives_router
 from app.modules.queue.router import router as queue_router
 from app.modules.radar.router import router as radar_router
+from app.modules.reports.router import router as reports_router
 from app.modules.settings.router import router as settings_router
 from app.modules.tasks.router import router as tasks_router
 from app.modules.users.router import router as users_router
@@ -102,6 +106,10 @@ def create_app(
         settings_router,
         objectives_router,
         meetings_router,
+        hub_router,
+        knowledge_router,
+        ask_router,
+        reports_router,
     ):
         app.include_router(r, prefix=API_PREFIX)
     app.include_router(internal_router)

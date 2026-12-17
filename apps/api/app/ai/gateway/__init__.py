@@ -20,6 +20,8 @@ log = structlog.get_logger()
 CAPABILITIES: dict[str, int] = {
     "analysis.daily": 1,
     "task.suggest": 3,
+    "ask.answer": 1,
+    "report.weekly": 1,
 }
 
 # USD micros per token (input, output). Unknown models are priced as Opus.

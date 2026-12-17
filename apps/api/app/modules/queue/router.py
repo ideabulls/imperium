@@ -73,6 +73,10 @@ async def _apply(
             source="ai",
             draft_id=d["id"],
         )
+    elif cap == "ask.answer":
+        from app.modules.brain.ask import apply_answer
+
+        await apply_answer(conn, d["id"], body, by)
     elif cap == "followup.question":
         await create_followup(
             conn, UUID(str(body["user_id"])), str(body["question"]), by, draft_id=d["id"]
@@ -101,6 +105,10 @@ async def _decide(
         if not (body.reason and body.reason.strip()):
             raise ApiError(422, "missing", "Please give a reason for rejecting")
         status = "rejected"
+        if d["capability_key"] == "ask.answer":
+            from app.modules.brain.ask import reject_answer
+
+            await reject_answer(conn, d["body"])
     else:
         status = "edited_approved" if body.edited_body else "approved"
         await _apply(conn, d, body.edited_body or d["body"], user.id)
