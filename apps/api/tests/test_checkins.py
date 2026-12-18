@@ -49,7 +49,7 @@ def test_checkin_flow(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     t = api.get("/api/v1/checkins/today", headers=h(qt)).json()
     assert t["status"] == "open"
     kinds = [i["kind"] for i in t["items"]]
-    assert kinds.count("standing") == 2 and "week_start" in kinds
+    assert kinds.count("standing") == 0 and "week_start" in kinds  # Daily Log asks these now
     assert len([k for k in kinds if k != "standing"]) <= 8
     assert {i["hat_name"] for i in t["items"] if i["kind"] == "core"} <= {
         "Coordination",

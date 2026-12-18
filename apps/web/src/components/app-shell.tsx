@@ -38,7 +38,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!me) return <p className="p-6 text-sm text-muted">Loading…</p>;
 
-  const items = navFor(me.role);
+  const items = navFor(me.role, me);
   const link = (href: string) =>
     `rounded-md px-3 py-2 text-sm font-medium ${path.startsWith(href) ? "bg-brand text-brand-ink" : "text-muted hover:bg-line/60"}`;
   async function signOut() {

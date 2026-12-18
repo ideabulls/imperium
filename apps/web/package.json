@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "fflate": "^0.8.4",
     "next": "15.5.31",
     "react": "19.1.0",
     "react-dom": "19.1.0",

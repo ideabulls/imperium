@@ -160,6 +160,37 @@ async def escalations(payload: dict[str, Any]) -> str:
     return f"opened {r['opened']}, raised {r['raised']}, resolved {r['resolved']}"
 
 
+async def day_close(payload: dict[str, Any]) -> str:
+    """18:00: missing Daily Logs are marked missed, then the escalation rules run."""
+    from app.modules.dailylog.engine import mark_missed
+
+    d = _day(payload)
+    missed = 0
+    if await _working(d):
+        async with db.transaction() as conn:
+            missed = await mark_missed(conn, d)
+    return f"{missed} daily logs missed; {await escalations(payload)}"
+
+
+async def dailylog_remind(payload: dict[str, Any]) -> str:
+    from app.modules.dailylog.engine import remind
+
+    d = _day(payload)
+    if not await _working(d):
+        return "not a working day"
+    async with db.transaction() as conn:
+        n = await remind(conn, d)
+    return f"{n} reminders"
+
+
+async def archive_remind(payload: dict[str, Any]) -> str:
+    from app.modules.dailylog.files import archive_reminders
+
+    async with db.transaction() as conn:
+        n = await archive_reminders(conn, _day(payload))
+    return f"{n} archive reminders"
+
+
 async def kpi_snapshot(payload: dict[str, Any]) -> str:
     from app.modules.kpis.engine import snapshot
 
@@ -299,7 +330,9 @@ HANDLERS: dict[str, Handler] = {
     "analysis.start": deadline_and_analysis,
     "day.midnight": midnight,
     "escalation.date_rules": escalations,
-    "day.close": escalations,
+    "day.close": day_close,
+    "dailylog.remind": dailylog_remind,
+    "dailylog.archive_remind": archive_remind,
     "kpi.snapshot": kpi_snapshot,
     "reminders.midday": midday_reminders,
     "reminders.afternoon": afternoon_escalations,

@@ -20,6 +20,8 @@ from app.modules.brain.knowledge import router as knowledge_router
 from app.modules.brief.router import router as brief_router
 from app.modules.checkins.router import router as checkins_router
 from app.modules.commitments.router import router as commitments_router
+from app.modules.dailylog.files import router as dailylog_files_router
+from app.modules.dailylog.router import router as dailylog_router
 from app.modules.escalations.router import router as escalations_router
 from app.modules.followups.router import router as followups_router
 from app.modules.golive.demo import router as demo_router
@@ -97,6 +99,8 @@ def create_app(
         hats_router,
         availability_router,
         checkins_router,
+        dailylog_files_router,
+        dailylog_router,
         tasks_router,
         notifications_router,
         instructions_router,
