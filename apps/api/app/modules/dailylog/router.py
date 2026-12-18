@@ -126,7 +126,7 @@ async def _slot(conn: asyncpg.Connection, user_id: UUID, day: date, now: datetim
         editable=ok,
         reason=None if ok else why,
         log=log,
-        files=await files_for(conn, user_id, day),
+        files=await files_for(conn, user_id, day, pending=True),
     )
 
 

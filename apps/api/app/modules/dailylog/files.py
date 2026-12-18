@@ -13,6 +13,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import asyncpg
+import structlog
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
@@ -28,6 +29,7 @@ router = APIRouter(prefix="/daily-log", tags=["daily-log"])
 BUCKET = "attachments"
 MAX_BYTES = 25 * 1024 * 1024
 MAX_FILES = 10
+log = structlog.get_logger()
 
 
 class LogFile(BaseModel):
@@ -115,12 +117,17 @@ def last_month(today: date) -> date:
     return (today.replace(day=1) - timedelta(days=1)).replace(day=1)
 
 
-async def files_for(conn: asyncpg.Connection, user_id: UUID, day: date) -> list[LogFile]:
+async def files_for(
+    conn: asyncpg.Connection, user_id: UUID, day: date, pending: bool = False
+) -> list[LogFile]:
+    """A log's files; with pending, also uploads not yet confirmed (shown to
+    the author so a failed upload can be retried or removed)."""
     rows = await conn.fetch(
-        _SELECT + " where f.user_id = $1 and f.day = $2 and f.status <> 'pending'"
+        _SELECT + " where f.user_id = $1 and f.day = $2 and ($3 or f.status <> 'pending')"
         " order by f.created_at",
         user_id,
         day,
+        pending,
     )
     return [LogFile(**dict(r)) for r in rows]
 
@@ -192,7 +199,13 @@ async def confirm_upload(file_id: UUID, user: SignedIn) -> LogFile:
             raise ApiError(409, "done", "This file is already uploaded")
         size = await get_storage().size(BUCKET, r["storage_path"])
         if size is None:
-            raise ApiError(409, "not_uploaded", "The file has not arrived yet. Please try again.")
+            log.warning("dailylog.confirm_missing", file_id=str(file_id))
+            raise ApiError(
+                409,
+                "not_uploaded",
+                "Imperium could not find the uploaded file in storage yet. "
+                "Press Retry in a moment, or remove it and upload again.",
+            )
         if size > MAX_BYTES:
             await get_storage().delete(BUCKET, [r["storage_path"]])
             await conn.execute("delete from work.daily_log_files where id = $1", file_id)

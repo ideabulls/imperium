@@ -8,11 +8,13 @@ from typing import Protocol
 from urllib.parse import quote
 
 import httpx
+import structlog
 
 from app.core.config import get_settings
 from app.core.errors import ApiError
 
 SIGNED_SECONDS = 600
+log = structlog.get_logger()
 
 
 class Storage(Protocol):
@@ -51,6 +53,19 @@ class SupabaseStorage:
         return f"{self._base}{signed}&download={quote(filename)}"
 
     async def size(self, bucket: str, path: str) -> int | None:
+        """The stored size, or None when the object isn't there. Reads the
+        object's info first (as the official client does), then the listing."""
+        r = await self._http.get(
+            f"{self._base}/object/info/{bucket}/{_q(path)}", headers=self._headers
+        )
+        if r.is_success:
+            body = r.json()
+            meta = body.get("metadata") or {}
+            got = body.get("size") or meta.get("size") or meta.get("contentLength")
+            if got is not None:
+                return int(got)
+        else:
+            log.info("storage.info_failed", status=r.status_code, body=r.text[:200])
         folder, _, name = path.rpartition("/")
         r = await self._post(
             f"/object/list/{bucket}", {"prefix": folder, "search": name, "limit": 10}
