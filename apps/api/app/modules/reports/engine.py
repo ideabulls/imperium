@@ -21,10 +21,13 @@ SECTIONS: dict[str, str] = {
     "objectives": "Objectives and key results",
     "risks": "Risks and escalations",
     "decisions": "Decisions made",
+    "patterns": "Patterns from Daily Logs",
     "knowledge": "Knowledge captured and gaps",
     "next_week": "Suggested focus for next week",
 }
-SectionKey = Literal["wins", "people", "objectives", "risks", "decisions", "knowledge", "next_week"]
+SectionKey = Literal[
+    "wins", "people", "objectives", "risks", "decisions", "patterns", "knowledge", "next_week"
+]
 
 
 class Item(BaseModel):
@@ -37,16 +40,29 @@ class Section(BaseModel):
     items: list[Item]
 
 
+class TaskProposal(BaseModel):
+    person: str
+    title: str = Field(description="Short task title, a concrete piece of work")
+    why: str
+    risk: Literal["low", "medium", "high"]
+
+
 class AIReport(BaseModel):
     headline: str = Field(description="One sentence: the week in a line")
     sections: list[Section]
+    task_proposals: list[TaskProposal] = Field(default_factory=list)
 
 
 SYSTEM = """You are Imperium, the virtual executive layer of Afroshine (Lagos, under 10 staff).
 Write the Weekly Executive Report for Bimad, the founder, from the week's facts (JSON).
 Be blunt and specific: name people, numbers and task numbers. No praise padding, no ranking of
 people. Use only the facts given. Each item is one or two short sentences. For next_week give at
-most 5 concrete suggestions; Bimad decides."""
+most 5 concrete suggestions; Bimad decides.
+The daily_logs facts are the staff's private Daily Logs for the week. In "patterns" name
+recurring problems (the same client, vendor, office or kind of delay coming up more than once),
+risks you predict for next week from them, and suggested changes to how work is done. Then
+propose at most 2 tasks per person in task_proposals, only where the logs clearly call for one;
+each waits for Bimad's approval. Never quote one person's log in another person's task."""
 
 
 def week_start_of(d: date) -> date:
@@ -120,7 +136,10 @@ async def collect(conn: asyncpg.Connection, start: date) -> dict[str, Any]:
         start,
         end,
     )
+    from app.modules.dailylog.engine import week_facts
+
     return {
+        "daily_logs": await week_facts(conn, start, end),
         "week": f"{start.isoformat()} to {(end - timedelta(days=1)).isoformat()}",
         "people": [
             {k: (str(p[k]) if k == "id" else p[k]) for k in p.keys() if k != "id"} for p in people
@@ -164,6 +183,11 @@ def rules_sections(f: dict[str, Any]) -> list[dict[str, Any]]:
             bits.append(f"{p['overdue_now']} overdue now")
         if p["checkins_due"]:
             bits.append(f"check-ins {p['checkins']}/{p['checkins_due']}")
+        dl = next((x for x in f.get("daily_logs", []) if x["person"] == n), None)
+        if dl:
+            bits.append(
+                f"Daily Logs {dl['on_time']} on time, {dl['late']} late, {dl['missed']} missed"
+            )
         s["people"].append({"text": f"{n}: " + ", ".join(bits), "person": n})
     for k in f["key_results"]:
         tgt = f" of {k['target_value']}" if k["target_value"] is not None else ""
@@ -191,9 +215,52 @@ def rules_sections(f: dict[str, Any]) -> list[dict[str, Any]]:
                 "person": None,
             }
         )
+    for dl in f.get("daily_logs", []):
+        blockers = [x for x in dl["logs"] if x.get("blocked")]
+        if len(blockers) >= 2:
+            s["patterns"].append(
+                {
+                    "text": f"{dl['person']} reported a blocker on {len(blockers)} days: "
+                    + "; ".join(str(x["blocked"])[:80] for x in blockers[:3]),
+                    "person": dl["person"],
+                }
+            )
     for g in f["open_gaps"]:
         s["knowledge"].append({"text": f"Gap: {g}", "person": None})
     return [{"key": k, "title": SECTIONS[k], "items": v} for k, v in s.items() if v]
+
+
+async def _task_drafts(conn: asyncpg.Connection, start: date, tasks: list[TaskProposal]) -> int:
+    from app.modules.brief.engine import _staff_ids
+
+    await conn.execute(
+        """delete from ai.drafts where status = 'draft' and capability_key = 'task.from_log'
+             and body ->> 'source' = 'weekly' and body ->> 'week' = $1""",
+        start.isoformat(),
+    )
+    ids = await _staff_ids(conn)
+    made = 0
+    for t in tasks:
+        uid = ids.get(t.person.lower()) or ids.get(t.person.split()[0].lower())
+        if not uid:
+            continue
+        await conn.execute(
+            """insert into ai.drafts (capability_key, subject_user_id, risk, review_window,
+                   title, body, rationale)
+               values ('task.from_log', $1, $2::ai.risk_level, 1, 'Suggested task (weekly)',
+                       $3, $4)""",
+            uid,
+            t.risk,
+            {
+                "user_id": str(uid),
+                "title": t.title[:200],
+                "source": "weekly",
+                "week": start.isoformat(),
+            },
+            t.why,
+        )
+        made += 1
+    return made
 
 
 async def build_weekly(start: date) -> str:
@@ -206,6 +273,7 @@ async def build_weekly(start: date) -> str:
         facts = await collect(conn, start)
     rules = rules_sections(facts)
     mode, headline, sections, note, cost = "rules", None, rules, None, 0
+    tasks: list[TaskProposal] = []
     try:
         res = await gateway.run(
             "report.weekly",
@@ -220,10 +288,12 @@ async def build_weekly(start: date) -> str:
             for x in rep.sections
             if x.items
         ]
+        tasks = rep.task_proposals
     except gateway.AIRefused as e:
         note = str(e)
         log.info("weekly.rules_only", reason=note)
     async with db.transaction() as conn:
+        await _task_drafts(conn, start, tasks)
         await conn.execute(
             """update work.weekly_reports set status = 'ready', mode = $2, headline = $3,
                       sections = $4, facts = $5, ai_note = $6,

@@ -18,6 +18,18 @@ def setup(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str, s
     f = founder_session(api)["access_token"]
     abdul, at_ = staff(api, f, "Abdul")
     staff(api, f, "Joy")
+    at(monkeypatch, "2027-01-01T16:00:00")  # Friday: Abdul's Daily Log
+    r = api.put(
+        "/api/v1/daily-log/2027-01-01",
+        headers=h(at_),
+        json={
+            "did": "Visited two clients",
+            "blocked": "Nothing",
+            "need": "Approval for the discount",
+            "learned": "Client X pays only after a call",
+        },
+    )
+    assert r.status_code == 200, r.text
     at(monkeypatch, "2027-01-04T10:31:00")
     t = api.post("/api/v1/tasks", headers=h(f), json={"title": "Send quote", "owner_id": abdul})
     tid = t.json()["id"]
@@ -27,13 +39,7 @@ def setup(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str, s
         headers=h(at_),
         json={"action": "block", "note": "Waiting for price list"},
     )
-    c = api.get("/api/v1/checkins/today", headers=h(at_)).json()
-    need = next(i for i in c["items"] if "need from Bimad" in i["prompt"])
-    api.put(
-        f"/api/v1/checkins/today/items/{need['id']}",
-        headers=h(at_),
-        json={"answer": "Approval for the discount"},
-    )
+    api.get("/api/v1/checkins/today", headers=h(at_))
     api.post("/api/v1/checkins/today/submit", headers=h(at_))
     return f, abdul, at_
 

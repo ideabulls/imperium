@@ -19,6 +19,8 @@ DEFAULTS = {
     "task_ack_late": [1, 2, 3],
     "task_blocked": [2, 3, 5],
     "checkin_missed": [2, 3, 5],
+    # only raised at 3+ missed Daily Logs in a week: 3-4 go to Bimad (L2), 5 is L3
+    "daily_log_missed": [0, 0, 5],
 }
 
 
@@ -126,6 +128,19 @@ async def conditions(conn: asyncpg.Connection, day: date) -> list[Condition]:
                 None,
                 p["n"],
                 f"{p['full_name']} missed {p['n']} check-in(s) in the last week",
+            )
+        )
+    from app.modules.dailylog.engine import missed_this_week
+
+    for p in await missed_this_week(conn, day):
+        out.append(
+            Condition(
+                "daily_log_missed",
+                p["user_id"],
+                None,
+                None,
+                p["n"],
+                f"{p['full_name']} missed {p['n']} Daily Logs this week",
             )
         )
     return out

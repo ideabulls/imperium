@@ -9,6 +9,8 @@ import asyncpg
 LABELS = {
     "checkin_rate": "Check-ins submitted",
     "checkin_on_time": "Check-ins on time (by 10:30)",
+    "daily_log_rate": "Daily Logs written",
+    "daily_log_on_time": "Daily Logs on time (by 18:00)",
     "ack_on_time": "Tasks acknowledged within 2 working hours",
     "done_on_time": "Tasks finished by their due date",
     "instructions_read": "Daily Instructions read the same day",
@@ -34,6 +36,14 @@ async def scorecard(
         """select count(*) filter (where status = 'submitted') as sub,
                   count(*) filter (where status = 'submitted' and not late) as on_time
              from work.checkins where user_id = $1 and day between $2 and $3""",
+        user_id,
+        start,
+        end,
+    )
+    lg = await conn.fetchrow(
+        """select count(*) filter (where status in ('on_time', 'late')) as written,
+                  count(*) filter (where status = 'on_time') as on_time
+             from work.daily_logs where user_id = $1 and day between $2 and $3""",
         user_id,
         start,
         end,
@@ -92,6 +102,11 @@ async def scorecard(
         "values": {
             "checkin_rate": (_pct(c["sub"], working), f"{c['sub']} of {working}"),
             "checkin_on_time": (_pct(c["on_time"], working), f"{c['on_time']} of {working}"),
+            "daily_log_rate": (_pct(lg["written"], working), f"{lg['written']} of {working}"),
+            "daily_log_on_time": (
+                _pct(lg["on_time"], working),
+                f"{lg['on_time']} of {working}",
+            ),
             "ack_on_time": (_pct(a["ok"], a["due"]), f"{a['ok']} of {a['due']}"),
             "done_on_time": (_pct(d["ok"], d["n"]), f"{d['ok']} of {d['n']}"),
             "instructions_read": (_pct(i["ok"], i["n"]), f"{i['ok']} of {i['n']}"),

@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, ErrorNote } from "@/components/form";
 import { Card, Empty, PageTitle } from "@/components/ui";
+import { DailyLogForm } from "@/components/daily-log";
 import { api } from "@/lib/api";
+import type { MyToday } from "@/lib/dailylog";
 
 type Item = { id: string; kind: string; hat_name: string | null; prompt: string; answer_type: string; choices: string[] | null; answer: { value: unknown } | null };
 type Today = {
@@ -13,7 +15,6 @@ type Today = {
   late: boolean;
   submitted_at: string | null;
   items: Item[];
-  pulse: { moved: string | null; blocked: string | null } | null;
   founder_away_until: string | null;
 };
 
@@ -76,9 +77,14 @@ export default function TodayPage() {
   const [t, setT] = useState<Today | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [log, setLog] = useState<MyToday | null>(null);
   const load = useCallback(() => {
     api.get<Today>("/checkins/today").then(setT).catch((e: Error) => setError(e.message));
   }, []);
+  const loadLog = useCallback(() => {
+    api.get<MyToday>("/daily-log/today").then(setLog).catch(() => null);
+  }, []);
+  useEffect(loadLog, [loadLog]);
   useEffect(load, [load]);
 
   async function submit() {
@@ -92,24 +98,13 @@ export default function TodayPage() {
     setBusy(false);
   }
 
-  async function savePulse(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    try {
-      await api.put("/checkins/pulse", { moved: f.get("moved") || null, blocked: f.get("blocked") || null });
-      load();
-    } catch (err) {
-      setError((err as Error).message);
-    }
-  }
-
   if (!t) return <><PageTitle>Today</PageTitle><ErrorNote message={error} /></>;
   const dayLabel = new Date(t.day + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
   const answered = t.items.filter((i) => i.answer).length;
 
   return (
     <>
-      <PageTitle sub={`${dayLabel} · check-in due 10:30 WAT`}>Today</PageTitle>
+      <PageTitle sub={`${dayLabel} · check-in due 10:30 WAT · Daily Log 15:00 to 18:00 WAT`}>Today</PageTitle>
       <div className="flex flex-col gap-4">
         <ErrorNote message={error} />
         {t.status === "none" ? (
@@ -129,16 +124,13 @@ export default function TodayPage() {
             ) : null}
           </Card>
         )}
-        {t.status === "submitted" ? (
-          <Card title="End-of-day pulse (optional, from 17:30)">
-            <form className="flex flex-col gap-2" onSubmit={savePulse}>
-              <label className="text-sm font-medium" htmlFor="moved">What moved today?</label>
-              <textarea id="moved" name="moved" rows={2} defaultValue={t.pulse?.moved ?? ""} className="rounded-md border border-line bg-surface px-3 py-2 text-sm" />
-              <label className="text-sm font-medium" htmlFor="blocked">What is blocked for tomorrow?</label>
-              <textarea id="blocked" name="blocked" rows={2} defaultValue={t.pulse?.blocked ?? ""} className="rounded-md border border-line bg-surface px-3 py-2 text-sm" />
-              <Button type="submit" variant="plain">Save pulse</Button>
-            </form>
-          </Card>
+        {log?.previous ? (
+          <DailyLogForm key={`p${log.previous.day}`} slot={log.previous} tasks={log.tasks} title="Missed Daily Log (write it late today)"
+            onSaved={() => { loadLog(); }} />
+        ) : null}
+        {log?.today.needed ? (
+          <DailyLogForm key={`t${log.today.day}-${log.today.editable}`} slot={log.today} tasks={log.tasks} title="Daily Log · due 18:00 WAT"
+            onSaved={() => { loadLog(); }} />
         ) : null}
       </div>
     </>

@@ -85,6 +85,26 @@ async def _apply(
         await create_followup(
             conn, UUID(str(body["user_id"])), str(body["question"]), by, draft_id=d["id"]
         )
+    elif cap == "task.from_log":
+        from app.modules.dailylog.engine import create_suggested_task
+
+        task_id, number = await create_suggested_task(
+            conn, UUID(str(body["user_id"])), str(body["title"]), by, body.get("due_on")
+        )
+        if body.get("log_id"):
+            from app.modules.dailylog.engine import record_outcome
+
+            await record_outcome(
+                conn, body["log_id"], "task", f"Task #{number}: {body['title']}", task_id
+            )
+        return
+    if body.get("log_id"):
+        from app.modules.dailylog.engine import record_outcome
+
+        kind = {"instruction.item": "instruction", "followup.question": "followup"}.get(cap)
+        if kind:
+            text = str(body.get("text") or body.get("question") or "")
+            await record_outcome(conn, body["log_id"], kind, text)
 
 
 @router.get("", response_model=list[Draft])

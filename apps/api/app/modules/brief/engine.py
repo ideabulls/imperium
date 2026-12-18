@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from app.ai import gateway
 from app.core import db
+from app.modules.dailylog.engine import last_log
 
 log = structlog.get_logger()
 
@@ -58,11 +59,14 @@ class BriefSection(BaseModel):
 
 
 class Proposal(BaseModel):
-    kind: Literal["instruction", "followup"]
+    kind: Literal["instruction", "followup", "task"]
     person: str
     text: str
     why: str
     risk: Literal["low", "medium", "high"]
+    from_daily_log: bool = Field(
+        default=False, description="True when this answers the person's last Daily Log"
+    )
 
 
 class AIBrief(BaseModel):
@@ -74,8 +78,10 @@ class AIBrief(BaseModel):
 SYSTEM = """You are Imperium, the chief of staff for Bimad, founder and CEO of Afroshine \
 Global, a small company in Lagos, Nigeria (about 5 staff, flat structure, each person owns \
 several responsibility areas). Every working morning staff answer a short check-in by 10:30 \
-WAT. You read the facts from the company's records and write Bimad's Chairman Brief, which \
-he reads before he releases each person's Daily Instructions by 11:30.
+WAT, and every evening they write a Daily Log (what they did, what blocked them, what they \
+need, what they learned, with optional attachments described by a one-line note). You \
+read the facts from the company's records and write Bimad's Chairman Brief, which he reads \
+before he releases each person's Daily Instructions by 11:30.
 
 Rules:
 - Use only the facts given. Never invent numbers, names, clients or events. If something \
@@ -89,9 +95,49 @@ waiting for his verification, and explicit requests to him.
 - Proposals are drafts for Bimad to approve, edit or reject; nothing reaches staff without \
 his approval. Propose at most 2 per person and only where it clearly helps: an "instruction" \
 is a line for that person's Daily Instructions today; a "followup" is a question to ask them \
-in tomorrow's check-in. Give each a one-line reason and a risk: low (routine nudge), medium \
+in tomorrow's check-in; a "task" is a concrete piece of work, phrased as a short task title, \
+for the person who can clear a blocker or meet a need raised in a Daily Log. Set \
+from_daily_log when a proposal answers that person's last Daily Log. Treat Daily Log entries \
+as private: never quote one person's log in a proposal meant for someone else; describe the \
+work instead. Give each a one-line reason and a risk: low (routine nudge), medium \
 (changes priorities), high (touches money, clients, or people matters).
 - No judgement of character and no ranking of people. Plain English."""
+
+
+TEXT_BUDGET = 60_000  # characters of attached text files read per analysis
+TEXT_EACH = 20_000
+TEXT_TYPES = (".txt", ".md", ".csv", ".vtt", ".srt", ".json")
+
+
+async def _attachments(
+    conn: asyncpg.Connection, user_id: UUID, day: date, budget: list[int]
+) -> list[dict[str, Any]]:
+    """File names and notes; short text files (such as meeting transcripts)
+    are read too, within a small budget so the AI cap is safe."""
+    from app.core.storage import get_storage
+
+    out: list[dict[str, Any]] = []
+    for f in await conn.fetch(
+        """select file_name, note, content_type, size_bytes, storage_path, status
+             from work.daily_log_files
+            where user_id = $1 and day = $2 and status in ('stored', 'archived')
+            order by created_at""",
+        user_id,
+        day,
+    ):
+        item: dict[str, Any] = {"file": f["file_name"], "note": f["note"]}
+        texty = (f["content_type"] or "").startswith("text/") or f["file_name"].lower().endswith(
+            TEXT_TYPES
+        )
+        if f["status"] == "stored" and texty and budget[0] > 0:
+            text = await get_storage().read_text(
+                "attachments", f["storage_path"], min(TEXT_EACH, budget[0])
+            )
+            if text:
+                item["text"] = text
+                budget[0] -= len(text)
+        out.append(item)
+    return out
 
 
 def _week_start(d: date) -> date:
@@ -106,6 +152,7 @@ async def collect(conn: asyncpg.Connection, day: date) -> dict[str, Any]:
         day,
     )
     out: list[dict[str, Any]] = []
+    budget = [TEXT_BUDGET]
     for p in people:
         uid = p["id"]
         areas = await conn.fetch(
@@ -135,12 +182,11 @@ async def collect(conn: asyncpg.Connection, day: date) -> dict[str, Any]:
                     c["id"],
                 )
             ]
-        pulse = await conn.fetchrow(
-            """select moved, blocked from work.pulses
-                where user_id = $1 and day < $2 order by day desc limit 1""",
-            uid,
-            day,
-        )
+        daily_log = await last_log(conn, uid, day)
+        if daily_log is not None:
+            daily_log["attachments"] = await _attachments(
+                conn, uid, date.fromisoformat(daily_log["day"]), budget
+            )
         tasks = await conn.fetch(
             """select number, title, state::text as state, due_on, slip_count, blocked_reason,
                       pushback_reason, (due_on is not null and due_on < $2) as overdue,
@@ -172,7 +218,7 @@ async def collect(conn: asyncpg.Connection, day: date) -> dict[str, Any]:
                 "on_leave": leave,
                 "checkin": (c["status"] + (" (late)" if c["late"] else "")) if c else "none",
                 "answers": answers,
-                "last_pulse": dict(pulse) if pulse else None,
+                "last_daily_log": daily_log,
                 "open_tasks": [
                     {
                         **{
@@ -274,6 +320,16 @@ def rules_sections(facts: dict[str, Any]) -> list[dict[str, Any]]:
                 )
             elif t["ack_late"]:
                 s["overdue"].append({"text": f"{ref} not acknowledged yet", "person": n})
+        dl = p.get("last_daily_log")
+        if dl:
+            if dl.get("blocked"):
+                s["blocked"].append(
+                    {"text": f"{n} (Daily Log {dl['day']}): {dl['blocked']}", "person": n}
+                )
+            if dl.get("needs"):
+                s["decisions"].append(
+                    {"text": f"{n} needs (Daily Log {dl['day']}): {dl['needs']}", "person": n}
+                )
         for a in p["answers"]:
             q = str(a["question"]).lower()
             val = str(a["answer"] or "").strip()
@@ -347,9 +403,17 @@ async def run_analysis(day: date) -> str:
 
     async with db.transaction() as conn:
         ids = await _staff_ids(conn)
+        log_ids = {
+            p["name"].lower(): p["last_daily_log"]["log_id"]
+            for p in facts["people"]
+            if p.get("last_daily_log")
+        }
+        for p in facts["people"]:
+            if p.get("last_daily_log"):
+                log_ids.setdefault(p["name"].split()[0].lower(), p["last_daily_log"]["log_id"])
         await conn.execute(
             """delete from ai.drafts where status = 'draft' and capability_key in
-                 ('instruction.item', 'followup.question')
+                 ('instruction.item', 'followup.question', 'task.from_log')
                  and body ->> 'source' = 'analysis' and body ->> 'day' = $1""",
             day.isoformat(),
         )
@@ -363,9 +427,15 @@ async def run_analysis(day: date) -> str:
                 "day": day.isoformat(),
                 "source": "analysis",
             }
+            log_id = log_ids.get(p.person.lower()) or log_ids.get(p.person.split()[0].lower())
+            if p.from_daily_log and log_id:
+                body["log_id"] = log_id
             if p.kind == "instruction":
                 cap, title = "instruction.item", "Daily Instructions line"
                 body.update(kind="guidance", text=p.text)
+            elif p.kind == "task":
+                cap, title = "task.from_log", "Suggested task"
+                body.update(title=p.text[:200])
             else:
                 cap, title = "followup.question", "Follow-up question"
                 body.update(question=p.text)
