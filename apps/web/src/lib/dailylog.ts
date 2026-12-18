@@ -81,15 +81,26 @@ export async function uploadFile(day: string, file: File, note: string): Promise
   const form = new FormData();
   form.append("cacheControl", "3600");
   form.append("", file);
-  const res = await fetch(start.upload_url, { method: "PUT", body: form, headers: { "x-upsert": "false" } });
-  if (!res.ok) {
+  let res: Response;
+  try {
+    res = await fetch(start.upload_url, { method: "PUT", body: form, headers: { "x-upsert": "false" } });
+  } catch {
     await api.del(`/daily-log/files/${start.file.id}`).catch(() => null);
-    throw new Error("The upload did not go through. Please try again.");
+    throw new Error("The upload could not reach file storage. Check your connection and try again.");
   }
-  return api.post<LogFile>(`/daily-log/files/${start.file.id}/confirm`);
+  if (!res.ok) {
+    const detail = (await res.text().catch(() => "")).slice(0, 160);
+    await api.del(`/daily-log/files/${start.file.id}`).catch(() => null);
+    throw new Error(`File storage refused the upload (${res.status}). ${detail}`.trim());
+  }
+  return confirmFile(start.file.id);
 }
 
 export async function openFile(id: string) {
   const r = await api.get<{ url: string; archived: boolean }>(`/daily-log/files/${id}/download`);
   window.open(r.url, "_blank", "noopener");
+}
+
+export function confirmFile(id: string) {
+  return api.post<LogFile>(`/daily-log/files/${id}/confirm`);
 }

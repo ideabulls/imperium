@@ -12,6 +12,7 @@ import {
   STATUS_LABEL,
   type TaskChoice,
   dayLabel,
+  confirmFile,
   openFile,
   size,
   uploadFile,
@@ -28,17 +29,50 @@ const PROMPTS: { key: "did" | "blocked" | "need" | "learned" | "notes"; label: s
 ];
 
 export function FileList({ files, canRemove, onRemoved }: { files: LogFile[]; canRemove?: boolean; onRemoved?: () => void }) {
+  const [error, setError] = useState<string | null>(null);
   if (!files.length) return null;
+  async function open(id: string) {
+    setError(null);
+    try {
+      await openFile(id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   return (
     <ul className="flex flex-col gap-1">
       {files.map((f) => (
         <li key={f.id} className="flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm">
-          <button type="button" className="font-medium text-brand underline" onClick={() => void openFile(f.id)}>
-            {f.file_name}
-          </button>
+          {f.status === "pending" ? (
+            <span className="font-medium">{f.file_name}</span>
+          ) : (
+            <button type="button" className="font-medium text-brand underline" onClick={() => void open(f.id)}>
+              {f.file_name}
+            </button>
+          )}
           <span className="text-muted">{size(f.size_bytes)}{f.status === "archived" ? " · in Google Drive" : ""}</span>
+          {f.status === "pending" ? (
+            <>
+              <span className="text-warn">Upload not finished</span>
+              <button
+                type="button"
+                className="text-xs text-brand underline"
+                onClick={async () => {
+                  setError(null);
+                  try {
+                    await confirmFile(f.id);
+                    onRemoved?.();
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
+                }}
+              >
+                Retry
+              </button>
+            </>
+          ) : null}
           <span className="basis-full text-muted">{f.note}</span>
-          {canRemove && f.status === "stored" ? (
+          {canRemove && f.status !== "archived" ? (
             <button
               type="button"
               className="text-xs text-risk underline"
@@ -52,6 +86,7 @@ export function FileList({ files, canRemove, onRemoved }: { files: LogFile[]; ca
           ) : null}
         </li>
       ))}
+      {error ? <li><ErrorNote message={error} /></li> : null}
     </ul>
   );
 }
