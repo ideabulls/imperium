@@ -58,6 +58,7 @@ EXPORT_TABLES = [
     "work.weekly_reports",
     "knowledge.hub_posts",
     "knowledge.hub_comments",
+    "knowledge.hub_files",
     "knowledge.units",
     "knowledge.questions",
     "knowledge.gaps",

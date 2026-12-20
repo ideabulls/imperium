@@ -30,6 +30,7 @@ SECTIONS: dict[str, str] = {
     "commitments": "Weekly commitments",
     "away": "Away today",
     "gaps": "What we don't know yet",
+    "context": "Shared context",
     "focus": "Suggested focus for today",
 }
 SectionKey = Literal[
@@ -44,6 +45,7 @@ SectionKey = Literal[
     "commitments",
     "away",
     "gaps",
+    "context",
     "focus",
 ]
 
@@ -101,6 +103,12 @@ from_daily_log when a proposal answers that person's last Daily Log. Treat Daily
 as private: never quote one person's log in a proposal meant for someone else; describe the \
 work instead. Give each a one-line reason and a risk: low (routine nudge), medium \
 (changes priorities), high (touches money, clients, or people matters).
+- "shared_context" holds what staff posted in Company Context since the last brief: \
+happenings, experiences, ideas and concerns shared at any time. Use it as background to \
+understand the company, and put anything Bimad should know or act on in the right section \
+(a concern may be a risk, an idea may need a decision); summarise the rest in "context". \
+Posts marked only_bimad are private between the author and Bimad: never mention them in a \
+proposal meant for someone else.
 - No judgement of character and no ranking of people. Plain English."""
 
 
@@ -142,6 +150,54 @@ async def _attachments(
 
 def _week_start(d: date) -> date:
     return d - timedelta(days=d.weekday())
+
+
+CONTEXT_POSTS = 30
+CONTEXT_CHARS = 1500
+
+
+async def shared_context(conn: asyncpg.Connection, day: date) -> list[dict[str, Any]]:
+    """Company Context posts since the previous working morning (Monday picks
+    up the weekend), newest last, trimmed so the AI cap is safe."""
+    back = 3 if day.weekday() == 0 else 1
+    rows = await conn.fetch(
+        """select p.id, p.kind, p.title, p.body, p.tags, p.visibility, p.created_at,
+                  u.full_name,
+                  (select coalesce(json_agg(json_build_object('file', f.file_name,
+                                                              'note', f.note)), '[]')
+                     from knowledge.hub_files f
+                    where f.post_id = p.id and f.status = 'stored') as files,
+                  (select count(*) from knowledge.hub_comments c where c.post_id = p.id)
+                    as replies
+             from knowledge.hub_posts p join core.users u on u.id = p.author_id
+            where p.status <> 'archived'
+              and p.created_at >= (($1::date - $2::int)::timestamp + time '10:30')
+                                   at time zone 'Africa/Lagos'
+            order by p.created_at desc limit $3""",
+        day,
+        back,
+        CONTEXT_POSTS,
+    )
+    out = []
+    for r in reversed(rows):
+        body = r["body"]
+        files = r["files"]
+        if isinstance(files, str):
+            files = json.loads(files)
+        out.append(
+            {
+                "person": r["full_name"],
+                "kind": r["kind"],
+                "title": r["title"],
+                "text": body if len(body) <= CONTEXT_CHARS else body[:CONTEXT_CHARS] + "…",
+                "tags": list(r["tags"]),
+                "only_bimad": r["visibility"] == "bimad",
+                "files": files,
+                "replies": r["replies"],
+                "posted": r["created_at"].isoformat(),
+            }
+        )
+    return out
 
 
 async def collect(conn: asyncpg.Connection, day: date) -> dict[str, Any]:
@@ -283,6 +339,7 @@ async def collect(conn: asyncpg.Connection, day: date) -> dict[str, Any]:
         "weekday": day.strftime("%A"),
         "founder_on_leave": await conn.fetchval("select core.founder_on_leave($1)", day),
         "people": out,
+        "shared_context": await shared_context(conn, day),
         "followups_answered": [
             {"person": f["full_name"], "question": f["question"], "answer": f["answer"]}
             for f in followups
@@ -351,6 +408,12 @@ def rules_sections(facts: dict[str, Any]) -> list[dict[str, Any]]:
         )
     for d in facts.get("decisions_to_confirm", []):
         s["decisions"].append({"text": f"Confirm decision: {d['title']}", "person": None})
+    kinds = {"concern": "Concern", "idea": "Idea", "happening": "Happening"}
+    for c in facts.get("shared_context", []):
+        label = kinds.get(c["kind"], "Shared")
+        target = "risks" if c["kind"] == "concern" else "context"
+        private = " (to you only)" if c["only_bimad"] else ""
+        s[target].append({"text": f"{label}{private}: {c['title']}", "person": c["person"]})
     for f in facts["followups_answered"]:
         s["followups"].append({"text": f"{f['question']} → {f['answer']}", "person": f["person"]})
     return [{"key": k, "title": SECTIONS[k], "items": v} for k, v in s.items() if v]
