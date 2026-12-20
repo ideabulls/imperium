@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
 import { Button, ErrorNote } from "@/components/form";
@@ -9,29 +10,37 @@ import { fmtTime } from "@/lib/tasks";
 
 type Hit = { kind: "knowledge" | "answer" | "decision"; id: string; title: string; snippet: string };
 type Question = { id: string; question: string; status: string; mode: string | null; answer: string | null; sources: Hit[]; created_at: string };
-type Comment = { id: string; author_name: string; body: string; created_at: string };
-type Post = { id: string; kind: string; title: string; body: string; tags: string[]; author_id: string; author_name: string; status: string; unit_count: number; comments: Comment[]; created_at: string };
+type Post = { id: string; kind: string; title: string; body: string; tags: string[] };
 type Unit = { id: string; kind: string; title: string; body: string; what_happened: string | null; do_next_time: string | null; tags: string[]; status: string; proposed_by_name: string | null; curated_by_name: string | null; reject_reason: string | null; source_post_id: string | null; updated_at: string };
 type Gap = { id: string; question: string; raised_by_name: string | null; status: string; created_at: string };
 
 const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
-const POST_KIND: Record<string, string> = { experience: "Experience", happening: "Happening", discussion: "Discussion", lesson: "Lesson learned", question: "Question" };
 const UNIT_KIND: Record<string, string> = { fact: "Fact", procedure: "How we do it", policy: "Policy", lesson: "Lesson learned", contact: "Contact", faq: "FAQ" };
 const Q_STATUS: Record<string, string> = { pending: "Waiting for Bimad to check the answer", answered: "Answered", no_answer: "Not known yet: sent to Joy as a knowledge gap", rejected: "Not answered" };
 const HIT: Record<string, string> = { knowledge: "Knowledge", answer: "Approved answer", decision: "Decision" };
 
-type Tab = "ask" | "hub" | "knowledge" | "review" | "gaps";
+type Tab = "ask" | "knowledge" | "review" | "gaps";
 
 export default function BrainPage() {
   const me = useMe();
   const curator = me?.role === "founder" || !!me?.is_knowledge_curator;
   const [tab, setTab] = useState<Tab>("ask");
   const [draftFrom, setDraftFrom] = useState<Partial<Unit> & { gap_id?: string } | null>(null);
-  const tabs: [Tab, string][] = [["ask", "Ask Imperium"], ["hub", "Hub"], ["knowledge", "Knowledge"]];
+  const tabs: [Tab, string][] = [["ask", "Ask Imperium"], ["knowledge", "Knowledge"]];
+  // "Make it knowledge" on a Company Context post opens here with ?from=<post id>.
+  useEffect(() => {
+    const from = new URLSearchParams(window.location.search).get("from");
+    if (!from) return;
+    api.get<Post>(`/hub/${from}`).then((p) => {
+      setDraftFrom({ kind: p.kind === "lesson" ? "lesson" : "fact", title: p.title, body: p.body, tags: p.tags, source_post_id: p.id });
+      setTab("knowledge");
+    }).catch(() => null);
+  }, []);
   if (curator) tabs.push(["review", me?.role === "founder" ? "To approve" : "To check"], ["gaps", "Gaps"]);
   return (
     <>
-      <PageTitle sub="Company memory: share what you learn, find what others know, ask a question.">Corporate Brain</PageTitle>
+      <PageTitle sub="Company memory: find what others know, ask a question.">Corporate Brain</PageTitle>
+      <p className="mb-3 text-sm text-muted">To share something with the team, use <Link href="/context" className="text-brand underline">Company Context</Link>.</p>
       <div className="mb-4 flex flex-wrap gap-2">
         {tabs.map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-sm ${tab === k ? "bg-brand text-white" : "text-muted"}`}>{l}</button>
@@ -41,7 +50,6 @@ export default function BrainPage() {
         <div className="mb-4"><UnitForm initial={draftFrom} onDone={() => setDraftFrom(null)} /></div>
       ) : null}
       {tab === "ask" ? <Ask /> : null}
-      {tab === "hub" ? <Hub curator={curator} meId={me?.id ?? ""} onMakeKnowledge={(p) => setDraftFrom({ kind: p.kind === "lesson" ? "lesson" : "fact", title: p.title, body: p.body, tags: p.tags, source_post_id: p.id })} /> : null}
       {tab === "knowledge" ? <KnowledgeList onNew={() => setDraftFrom({})} /> : null}
       {tab === "review" ? <Review founder={me?.role === "founder"} /> : null}
       {tab === "gaps" ? <Gaps onFill={(g) => setDraftFrom({ title: g.question, gap_id: g.id })} /> : null}
@@ -86,89 +94,6 @@ function Ask() {
         </Card>
       )}
     </div>
-  );
-}
-
-function Hub({ curator, meId, onMakeKnowledge }: { curator: boolean; meId: string; onMakeKnowledge: (p: Post) => void }) {
-  const [rows, setRows] = useState<Post[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [writing, setWriting] = useState(false);
-  const [q, setQ] = useState("");
-  const load = useCallback(() => {
-    api.get<Post[]>(`/hub${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`).then(setRows).catch((e: Error) => setError(e.message));
-  }, [q]);
-  useEffect(load, [load]);
-  const replace = (p: Post) => setRows((r) => (r ?? []).map((x) => (x.id === p.id ? p : x)));
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap gap-2">
-        {!writing ? <Button onClick={() => setWriting(true)}>Share something</Button> : null}
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the Hub" className={`${field} flex-1`} />
-      </div>
-      {writing ? (
-        <Card title="Share with the team">
-          <form className="flex flex-col gap-2" onSubmit={async (e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            try {
-              const p = await api.post<Post>("/hub", {
-                kind: f.get("kind"), title: f.get("title"), body: f.get("body"),
-                tags: String(f.get("tags") ?? "").split(",").map((t) => t.trim()).filter(Boolean),
-              });
-              setRows((r) => [p, ...(r ?? [])]);
-              setWriting(false);
-            } catch (err) { setError((err as Error).message); }
-          }}>
-            <select name="kind" defaultValue="experience" className={field}>
-              {Object.entries(POST_KIND).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-            <input name="title" required minLength={3} maxLength={200} placeholder="Title" className={field} />
-            <textarea name="body" required minLength={3} maxLength={8000} rows={4} placeholder="What happened, what you learned, what others should know" className={field} />
-            <input name="tags" placeholder="Tags, comma separated (optional)" className={field} />
-            <p className="text-xs text-muted">Everyone in the company sees this at once. Joy may turn it into approved knowledge.</p>
-            <div className="flex gap-2"><Button type="submit">Post</Button><Button type="button" variant="plain" onClick={() => setWriting(false)}>Cancel</Button></div>
-          </form>
-        </Card>
-      ) : null}
-      <ErrorNote message={error} />
-      {!rows ? <Empty>Loading…</Empty> : rows.length === 0 ? <Empty>Nothing shared yet.</Empty> : rows.map((p) => (
-        <PostCard key={p.id} p={p} curator={curator} mine={p.author_id === meId} onChange={replace} onMakeKnowledge={onMakeKnowledge} />
-      ))}
-    </div>
-  );
-}
-
-function PostCard({ p, curator, mine, onChange, onMakeKnowledge }: { p: Post; curator: boolean; mine: boolean; onChange: (p: Post) => void; onMakeKnowledge: (p: Post) => void }) {
-  const [reply, setReply] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <Card title={p.title}>
-      <p className="mb-2 text-xs text-muted">
-        {POST_KIND[p.kind] ?? p.kind} · {p.author_name} · {fmtTime(p.created_at)}
-        {p.tags.length ? ` · ${p.tags.map((t) => `#${t}`).join(" ")}` : ""}
-        {p.status === "curated" ? " · turned into knowledge" : ""}
-      </p>
-      <p className="whitespace-pre-line text-sm">{p.body}</p>
-      {p.comments.length ? (
-        <ul className="mt-3 flex flex-col gap-2 border-l-2 border-line pl-3 text-sm">
-          {p.comments.map((c) => <li key={c.id}><span className="font-medium">{c.author_name}: </span>{c.body}</li>)}
-        </ul>
-      ) : null}
-      <ErrorNote message={error} />
-      <form className="mt-3 flex gap-2" onSubmit={async (e) => {
-        e.preventDefault();
-        try { onChange(await api.post<Post>(`/hub/${p.id}/comments`, { body: reply })); setReply(""); } catch (err) { setError((err as Error).message); }
-      }}>
-        <input value={reply} onChange={(e) => setReply(e.target.value)} required placeholder="Reply" className={`${field} flex-1`} />
-        <Button type="submit" variant="plain">Reply</Button>
-      </form>
-      <div className="mt-2 flex gap-3 text-xs">
-        {curator && p.status === "open" ? <button onClick={() => onMakeKnowledge(p)} className="text-brand underline">Make it knowledge</button> : null}
-        {(curator || mine) && p.status !== "archived" ? (
-          <button onClick={async () => { try { onChange(await api.post<Post>(`/hub/${p.id}/status`, { status: "archived" })); } catch (err) { setError((err as Error).message); } }} className="text-muted underline">Archive</button>
-        ) : null}
-      </div>
-    </Card>
   );
 }
 
@@ -244,7 +169,7 @@ function UnitForm({ initial, onDone }: { initial: Partial<Unit> & { gap_id?: str
   const [kind, setKind] = useState(initial.kind ?? "fact");
   const [error, setError] = useState<string | null>(null);
   return (
-    <Card title={initial.gap_id ? "Fill a knowledge gap" : initial.source_post_id ? "Turn a Hub post into knowledge" : "Write knowledge"}>
+    <Card title={initial.gap_id ? "Fill a knowledge gap" : initial.source_post_id ? "Turn a shared post into knowledge" : "Write knowledge"}>
       <form className="flex flex-col gap-2" onSubmit={async (e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);

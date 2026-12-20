@@ -11,6 +11,7 @@ type Inbox = { unread: number; items: Item[] };
 function href(n: Item, founder: boolean) {
   if (n.record_type === "task" && n.record_id) return `/tasks/${n.record_id}`;
   if (n.record_type === "brief") return "/brief";
+  if (n.record_type === "hub_post" && n.record_id) return `/context#${n.record_id}`;
   if (n.kind === "brief.ready") return "/brief";
   if (n.record_type === "escalation") return "/escalations";
   if (n.record_type === "instructions") return "/instructions";
