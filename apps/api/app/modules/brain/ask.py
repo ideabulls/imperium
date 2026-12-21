@@ -1,11 +1,13 @@
 """Ask Imperium. A staff question is answered, in this order:
 1. from the Approved Answer Library, if Bimad already approved an answer to the same
    question and it is still current (see library.py),
-2. by Claude from approved knowledge, as a draft that waits in Bimad's queue,
+2. by Claude from approved knowledge and, for questions about who does what, the
+   Areas screen, as a draft that waits in Bimad's queue,
 3. or, when AI is off, by listing the matching approved items.
 No match at all opens a Knowledge Gap for the curator."""
 
 import json
+import re
 from datetime import datetime
 from uuid import UUID
 
@@ -43,16 +45,57 @@ class Question(BaseModel):
 
 
 class AIAnswer(BaseModel):
-    answered: bool = Field(description="False if the knowledge given does not answer it")
+    answered: bool = Field(description="False if the records given do not answer it")
     answer: str = Field(description="Plain answer for a colleague, at most 150 words")
-    used_ids: list[str] = Field(description="ids of the knowledge items the answer relies on")
+    used_ids: list[str] = Field(description="ids of the records the answer relies on")
 
 
 SYSTEM = """You are Imperium, the internal assistant of Afroshine, a small company in Lagos.
-A staff member asked a question. Answer ONLY from the approved company knowledge given to you.
-Never invent facts, names, prices or dates. If the knowledge does not answer the question,
+A staff member asked a question. Answer ONLY from the company records given to you: approved
+knowledge, decisions, earlier approved answers and, for questions about who does what, the
+responsibility areas with their owner and backup.
+Answer the question itself in the first sentence. Do not just repeat a record: combine the
+records that bear on it and leave out the rest.
+The areas are the current record of who is responsible. If approved knowledge names someone
+else, give both and say that they differ. If no area covers the subject, say that no area is
+set up for it, and name the closest area and its owner only if it clearly fits. An area with
+no owner has nobody assigned: say so.
+Never invent facts, names, prices or dates. If the records do not answer the question,
 set answered to false and say briefly what is missing. Write plainly, in at most 150 words.
 Bimad, the founder, reviews your answer before the staff member sees it."""
+
+
+# A question about who does what is also answered from the Areas screen.
+_RESPONSIBILITY = set(
+    """who whom whose responsible responsibility responsibilities role roles duty duties
+    owner owns backup handles handling charge""".split()
+)
+
+_AREAS = """select h.id, h.name, h.description, o.full_name as owner, b.full_name as backup,
+                   to_tsvector('english', h.name || ' ' || coalesce(h.description, ''))
+                     @@ to_tsquery('english', $1) as named
+              from core.hats h
+              left join core.hat_assignments a on a.hat_id = h.id and a.ends_on is null
+              left join core.users o on o.id = a.owner_id and o.status <> 'deactivated'
+              left join core.users b on b.id = a.backup_id and b.status <> 'deactivated'
+             where h.status = 'active' order by h.sort_order"""
+
+
+async def areas_for(conn: asyncpg.Connection, question: str) -> list[asyncpg.Record]:
+    """Every active area if the question asks who does what, otherwise none.
+    `named` marks the areas whose own words appear in the question."""
+    words = re.findall(r"[^\W_]+", question.lower())
+    if not _RESPONSIBILITY & set(words):
+        return []
+    rows: list[asyncpg.Record] = await conn.fetch(_AREAS, " | ".join(words))
+    return rows
+
+
+def _area_hit(a: asyncpg.Record) -> Hit:
+    who = f"Owner: {a['owner'] or 'nobody yet'}"
+    if a["backup"]:
+        who += f", backup: {a['backup']}"
+    return Hit(kind="area", id=a["id"], title=a["name"], snippet=who, rank=1.0)
 
 
 async def _question(conn: asyncpg.Connection, qid: UUID) -> Question:
@@ -67,6 +110,11 @@ async def _question(conn: asyncpg.Connection, qid: UUID) -> Question:
             r["unit_ids"],
         )
         hits = [Hit(**dict(x)) for x in rows]
+    if r["draft_id"]:
+        used = await conn.fetchval(
+            "select body->'used_ids' from ai.drafts where id = $1", r["draft_id"]
+        )
+        hits += [_area_hit(a) for a in await conn.fetch(_AREAS, "") if str(a["id"]) in (used or [])]
     return Question(
         id=r["id"],
         question=r["question"],
@@ -118,7 +166,7 @@ async def ask(body: AskBody, user: SignedIn, request: Request, bg: BackgroundTas
             return await _question(conn, qid)
         hits = await search(conn, q, limit=8)
         units = [h for h in hits if h.kind == "knowledge"]
-        if not hits:
+        if not hits and not await areas_for(conn, q):
             await conn.execute(
                 "update knowledge.questions set status = 'no_answer' where id = $1", qid
             )
@@ -141,12 +189,13 @@ async def _search_answer(
     conn: asyncpg.Connection, qid: UUID, question: str, asker: UUID, hits: list[Hit]
 ) -> None:
     """Nobody checks this list first, so it leaves out approved answers to other questions."""
-    found = [h for h in hits if h.kind != "answer"]
+    found = [_area_hit(a) for a in await areas_for(conn, question) if a["named"] and a["owner"]]
+    found += [h for h in hits if h.kind != "answer"]
     if not found:
         await conn.execute("update knowledge.questions set status = 'no_answer' where id = $1", qid)
         await open_gap(conn, qid, question, asker)
         return
-    label = {"knowledge": "Knowledge", "decision": "Decision"}
+    label = {"knowledge": "Knowledge", "decision": "Decision", "area": "Area"}
     text = "Imperium found these approved items:\n" + "\n".join(
         f"• {label[h.kind]}: {h.title}. {h.snippet}" for h in found[:5]
     )
@@ -167,17 +216,22 @@ async def answer_with_ai(qid: UUID) -> str:
                 where id = any($1) and status = 'approved'""",
             r["unit_ids"],
         )
+        areas = await areas_for(conn, r["question"])
     material = {
         "knowledge": [
             {k: str(u[k]) if u[k] is not None else None for k in u.keys()} for u in units
         ],
         "other_matches": [h.model_dump(mode="json") for h in hits if h.kind != "knowledge"],
+        "areas": [
+            {"id": str(a["id"])} | {k: a[k] for k in ("name", "description", "owner", "backup")}
+            for a in areas
+        ],
     }
     try:
         res = await gateway.run(
             "ask.answer",
             SYSTEM,
-            f"Question: {r['question']}\n\nApproved knowledge as JSON:\n"
+            f"Question: {r['question']}\n\nCompany records as JSON:\n"
             + json.dumps(material, ensure_ascii=False),
             AIAnswer,
             max_tokens=4000,
@@ -188,6 +242,10 @@ async def answer_with_ai(qid: UUID) -> str:
             await _search_answer(conn, qid, r["question"], r["asked_by"], hits)
         return "search"
     a: AIAnswer = res.parsed
+    used = set(a.used_ids)
+    basis = [str(u["title"]) for u in units if str(u["id"]) in used]
+    basis += [h.title for h in hits if h.kind != "knowledge" and str(h.id) in used]
+    basis += [f"{x['name']} (Areas)" for x in areas if str(x["id"]) in used]
     async with db.transaction() as conn:
         if not a.answered:
             await conn.execute(
@@ -209,7 +267,7 @@ async def answer_with_ai(qid: UUID) -> str:
                 "answer": a.answer,
                 "used_ids": a.used_ids,
             },
-            "From approved knowledge: " + ", ".join(str(u["title"]) for u in units)[:500],
+            ("Based on: " + ", ".join(basis))[:500] if basis else "Imperium named no source",
         )
         await conn.execute(
             "update knowledge.questions set mode = 'ai', draft_id = $2 where id = $1", qid, did

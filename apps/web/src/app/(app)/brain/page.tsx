@@ -9,7 +9,7 @@ import { AiTag, Badge, Card, Empty, PageTitle, Skeleton, Tabs, type BadgeTone } 
 import { api } from "@/lib/api";
 import { fmtTime } from "@/lib/tasks";
 
-type Hit = { kind: "knowledge" | "answer" | "decision"; id: string; title: string; snippet: string };
+type Hit = { kind: "knowledge" | "answer" | "decision" | "area"; id: string; title: string; snippet: string };
 type Question = { id: string; question: string; status: string; mode: string | null; answer: string | null; sources: Hit[]; created_at: string };
 type Post = { id: string; kind: string; title: string; body: string; tags: string[] };
 type Unit = { id: string; kind: string; title: string; body: string; what_happened: string | null; do_next_time: string | null; tags: string[]; status: string; proposed_by_name: string | null; curated_by_name: string | null; reject_reason: string | null; source_post_id: string | null; updated_at: string };
@@ -19,7 +19,7 @@ const field = fieldClass;
 const UNIT_KIND: Record<string, string> = { fact: "Fact", procedure: "How we do it", policy: "Policy", lesson: "Lesson learned", contact: "Contact", faq: "FAQ" };
 const Q_STATUS: Record<string, string> = { pending: "Waiting for Bimad to check the answer", answered: "Answered", no_answer: "Not known yet: sent to Joy as a knowledge gap", rejected: "Not answered" };
 const HIT: Record<string, string> = { knowledge: "Knowledge", answer: "Approved answer", decision: "Decision" };
-const HIT_ICON: Record<string, IconName> = { knowledge: "brain", answer: "check", decision: "flag" };
+const HIT_ICON: Record<string, IconName> = { knowledge: "brain", answer: "check", decision: "flag", area: "layers" };
 const Q_TONE: Record<string, BadgeTone> = { pending: "warn", answered: "ok", no_answer: "neutral", rejected: "risk" };
 const UNIT_ICON: Record<string, IconName> = { fact: "context", procedure: "clipboard", policy: "shield", lesson: "notebook", contact: "people", faq: "brain" };
 const UNIT_STATUS: Record<string, [string, BadgeTone]> = { draft: ["Draft", "neutral"], submitted: ["With Bimad", "warn"], approved: ["Approved", "ok"], rejected: ["Not approved", "risk"] };
