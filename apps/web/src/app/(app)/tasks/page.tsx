@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
 import { ErrorNote } from "@/components/form";
 import { TaskRow } from "@/components/task-row";
-import { Card, Empty, PageTitle } from "@/components/ui";
+import { Card, Empty, PageTitle, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { Task } from "@/lib/tasks";
 
@@ -45,18 +45,15 @@ function MyTasks() {
     setTasks(null);
     api.get<Task[]>(`/tasks?state=${show}`).then(setTasks).catch((e: Error) => setError(e.message));
   }, [show]);
-  const tab = (k: typeof show, label: string) => (
-    <button onClick={() => setShow(k)} className={`rounded-md px-3 py-1.5 text-sm ${show === k ? "bg-brand text-brand-ink" : "border border-line"}`}>
-      {label}
-    </button>
-  );
   return (
     <>
-      <div className="mb-3 flex gap-2">{tab("open", "Open")}{tab("done", "Awaiting verification")}{tab("closed", "Closed")}</div>
+      <div className="mb-4">
+        <Tabs label="Task list" value={show} onChange={setShow} items={[["open", "Open"], ["done", "Awaiting verification"], ["closed", "Closed"]]} />
+      </div>
       <ErrorNote message={error} />
-      <Card title="My tasks">
-        {!tasks ? <Empty>Loading…</Empty> : tasks.length === 0 ? <Empty>Nothing here.</Empty> : (
-          <ul className="divide-y divide-line">{tasks.map((t) => <TaskRow key={t.id} t={t} />)}</ul>
+      <Card title="My tasks" icon="tasks">
+        {!tasks ? <div className="flex flex-col gap-2">{[0, 1, 2].map((k) => <div key={k} className="skeleton h-14" />)}</div> : tasks.length === 0 ? <Empty>Nothing here.</Empty> : (
+          <ul className="divide-y divide-line/60">{tasks.map((t) => <TaskRow key={t.id} t={t} />)}</ul>
         )}
       </Card>
     </>
@@ -168,17 +165,15 @@ export default function TasksPage() {
       : [];
   return (
     <>
-      <div className="flex items-start justify-between">
-        <PageTitle sub={founder ? "Assign, follow and verify work." : "Acknowledge new tasks within 2 working hours."}>Tasks</PageTitle>
-        {founder ? <Link href="/tasks/new" className="rounded-md bg-brand px-3 py-2 text-sm font-medium text-brand-ink">New task</Link> : null}
-      </div>
+      <PageTitle
+        sub={founder ? "Assign, follow and verify work." : "Acknowledge new tasks within 2 working hours."}
+        actions={founder ? <Link href="/tasks/new" className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-brand-ink shadow-[0_6px_16px_-8px_rgb(52_88_232/0.8)] hover:brightness-110">New task</Link> : undefined}
+      >
+        Tasks
+      </PageTitle>
       {tabs.length ? (
-        <div className="mb-4 flex gap-2">
-          {tabs.map(([k, label]) => (
-            <button key={k} onClick={() => setView(k)} className={`rounded-md px-3 py-1.5 text-sm ${view === k ? "bg-ink text-surface" : "border border-line"}`}>
-              {label}
-            </button>
-          ))}
+        <div className="mb-4">
+          <Tabs label="Task views" value={view} onChange={setView} items={tabs} />
         </div>
       ) : null}
       {view === "mine" ? <MyTasks /> : view === "board" ? <Board readOnly={!founder} /> : <LedgerView />}

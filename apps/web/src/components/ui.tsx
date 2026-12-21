@@ -150,3 +150,24 @@ export function PageSkeleton() {
     </div>
   );
 }
+
+// Segmented tabs used for switching views on a page.
+export function Tabs<K extends string>({ value, onChange, items, label }: { value: K; onChange: (k: K) => void; items: [K, string][]; label: string }) {
+  return (
+    <div role="tablist" aria-label={label} className="inline-flex max-w-full gap-1 overflow-x-auto rounded-xl border border-line/80 bg-surface/80 p-1 shadow-card">
+      {items.map(([k, l]) => (
+        <button
+          key={k}
+          role="tab"
+          aria-selected={value === k}
+          onClick={() => onChange(k)}
+          className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+            value === k ? "bg-brand text-brand-ink shadow-sm" : "text-muted hover:bg-raised hover:text-ink"
+          }`}
+        >
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}

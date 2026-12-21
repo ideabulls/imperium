@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
-import { Button, ErrorNote } from "@/components/form";
+import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { Card, Empty, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { MAX_MB, size } from "@/lib/dailylog";
@@ -17,7 +17,7 @@ type Post = {
   review_status: "pending" | "approved" | "declined" | null; review_note: string | null; reviewed_at: string | null;
 };
 
-const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
+const field = fieldClass;
 const KIND: Record<string, string> = {
   context: "Context", happening: "Happening", experience: "Experience", idea: "Idea",
   concern: "Concern", discussion: "Discussion", lesson: "Lesson learned", question: "Question",

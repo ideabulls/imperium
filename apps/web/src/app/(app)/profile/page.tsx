@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
-import { Button, ErrorNote } from "@/components/form";
+import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { Card, Empty, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { DAYS, hhmm, LEVEL, type Profile, type ProfileFields, type Skill } from "@/lib/profile";
 
 type Person = { id: string; full_name: string; role: string };
 
-const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
+const field = fieldClass;
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (

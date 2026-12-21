@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button, ErrorNote } from "@/components/form";
+import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { api } from "@/lib/api";
 import type { Task } from "@/lib/tasks";
 
@@ -9,7 +9,7 @@ type Person = { id: string; full_name: string; role: string };
 type Hat = { id: string; name: string; owner_id: string | null };
 type Objective = { id: string; title: string };
 
-const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
+const field = fieldClass;
 
 export function TaskForm({ task, onSaved, submitLabel }: { task?: Task; onSaved: (t: Task) => void; submitLabel: string }) {
   const [people, setPeople] = useState<Person[]>([]);
