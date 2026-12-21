@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button, ErrorNote } from "@/components/form";
-import { Card, Empty, PageTitle } from "@/components/ui";
+import { LearningReport } from "@/components/learning-report";
+import { Card, Empty, PageTitle, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmtDay, fmtTime } from "@/lib/tasks";
 
@@ -28,7 +29,7 @@ function Sections({ sections }: { sections: Section[] }) {
   );
 }
 
-export default function WeeklyReportPage() {
+function ExecutiveReport() {
   const [week, setWeek] = useState<string | null>(null);
   const [p, setP] = useState<Page | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +57,6 @@ export default function WeeklyReportPage() {
   const r = p.report;
   return (
     <>
-      <PageTitle sub="Prepared Friday 19:00 WAT for your Saturday review">Weekly Executive Report</PageTitle>
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
         <span className="text-muted">Week of</span>
         <select aria-label="Week" value={p.week_start} onChange={(e) => setWeek(e.target.value)} className="rounded-md border border-line bg-surface px-3 py-2">
@@ -97,6 +97,24 @@ export default function WeeklyReportPage() {
           </>
         )}
       </div>
+    </>
+  );
+}
+
+export default function WeeklyReportPage() {
+  const [tab, setTab] = useState<"week" | "learning">("week");
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "learning") setTab("learning");
+  }, []);
+  return (
+    <>
+      <PageTitle sub={tab === "week" ? "Prepared Friday 19:00 WAT for your Saturday review" : "Counted every Saturday at 07:30 WAT, Saturday to Friday"}>
+        {tab === "week" ? "Weekly Executive Report" : "What Imperium learned"}
+      </PageTitle>
+      <div className="mb-4">
+        <Tabs label="Weekly reports" value={tab} onChange={setTab} items={[["week", "Executive report"], ["learning", "What Imperium learned"]]} />
+      </div>
+      {tab === "week" ? <ExecutiveReport /> : <LearningReport />}
     </>
   );
 }
