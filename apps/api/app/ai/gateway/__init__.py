@@ -21,6 +21,7 @@ CAPABILITIES: dict[str, int] = {
     "analysis.daily": 1,
     "task.suggest": 3,
     "ask.answer": 1,
+    "memory.test": 1,  # the same answers as ask.answer, only for Bimad to mark
     "report.weekly": 1,
     "sales.discover": 1,
     "sales.research": 1,

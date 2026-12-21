@@ -8,6 +8,7 @@ No match at all opens a Knowledge Gap for the curator."""
 
 import json
 import re
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -207,41 +208,63 @@ async def _search_answer(
     )
 
 
+@dataclass
+class Evidence:
+    """Everything Imperium may answer from."""
+
+    hits: list[Hit]
+    units: list[asyncpg.Record]
+    areas: list[asyncpg.Record]
+
+
+async def gather(
+    conn: asyncpg.Connection, question: str, unit_ids: list[UUID] | None = None
+) -> Evidence:
+    hits = await search(conn, question, limit=8)
+    units = await conn.fetch(
+        """select id, kind, title, body, what_happened, do_next_time from knowledge.units
+            where id = any($1) and status = 'approved'""",
+        [h.id for h in hits if h.kind == "knowledge"] if unit_ids is None else unit_ids,
+    )
+    return Evidence(hits, units, await areas_for(conn, question))
+
+
+async def compose(
+    question: str, ev: Evidence, capability: str = "ask.answer"
+) -> tuple[AIAnswer, gateway.AIResult]:
+    material = {
+        "knowledge": [
+            {k: str(u[k]) if u[k] is not None else None for k in u.keys()} for u in ev.units
+        ],
+        "other_matches": [h.model_dump(mode="json") for h in ev.hits if h.kind != "knowledge"],
+        "areas": [
+            {"id": str(a["id"])} | {k: a[k] for k in ("name", "description", "owner", "backup")}
+            for a in ev.areas
+        ],
+    }
+    res = await gateway.run(
+        capability,
+        SYSTEM,
+        f"Question: {question}\n\nCompany records as JSON:\n"
+        + json.dumps(material, ensure_ascii=False),
+        AIAnswer,
+        max_tokens=4000,
+    )
+    return res.parsed, res
+
+
 async def answer_with_ai(qid: UUID) -> str:
     async with db.connection() as conn:
         r = await conn.fetchrow("select * from knowledge.questions where id = $1", qid)
-        hits = await search(conn, r["question"], limit=8)
-        units = await conn.fetch(
-            """select id, kind, title, body, what_happened, do_next_time from knowledge.units
-                where id = any($1) and status = 'approved'""",
-            r["unit_ids"],
-        )
-        areas = await areas_for(conn, r["question"])
-    material = {
-        "knowledge": [
-            {k: str(u[k]) if u[k] is not None else None for k in u.keys()} for u in units
-        ],
-        "other_matches": [h.model_dump(mode="json") for h in hits if h.kind != "knowledge"],
-        "areas": [
-            {"id": str(a["id"])} | {k: a[k] for k in ("name", "description", "owner", "backup")}
-            for a in areas
-        ],
-    }
+        ev = await gather(conn, r["question"], r["unit_ids"])
+    hits, units, areas = ev.hits, ev.units, ev.areas
     try:
-        res = await gateway.run(
-            "ask.answer",
-            SYSTEM,
-            f"Question: {r['question']}\n\nCompany records as JSON:\n"
-            + json.dumps(material, ensure_ascii=False),
-            AIAnswer,
-            max_tokens=4000,
-        )
+        a, _ = await compose(r["question"], ev)
     except gateway.AIRefused as e:
         log.info("ask.search_only", reason=str(e))
         async with db.transaction() as conn:
             await _search_answer(conn, qid, r["question"], r["asked_by"], hits)
         return "search"
-    a: AIAnswer = res.parsed
     used = set(a.used_ids)
     basis = [str(u["title"]) for u in units if str(u["id"]) in used]
     basis += [h.title for h in hits if h.kind != "knowledge" and str(h.id) in used]

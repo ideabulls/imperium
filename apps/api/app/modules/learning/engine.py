@@ -12,11 +12,11 @@ import asyncpg
 
 from app.core import clock, db
 from app.modules.dailylog.engine import is_nothing
+from app.modules.learning import memory
 
 ROLLING_DAYS = 30
 MIN_COMPARABLE = 5
 MIN_FINISHED = 10
-BANK_SIZE = 30
 
 MISTAKE = {
     "wrong_fact": "wrong fact",
@@ -261,8 +261,13 @@ async def _growth(
 
 
 async def _coverage(
-    conn: asyncpg.Connection, a: datetime, b: datetime, gaps: list[asyncpg.Record]
+    conn: asyncpg.Connection,
+    a: datetime,
+    b: datetime,
+    gaps: list[asyncpg.Record],
+    check: tuple[int, int, list[Line]] | None,
 ) -> dict[str, Any]:
+    """`check` is this week's search check, or None for a week it did not cover."""
     g = await conn.fetchrow(
         """select count(*) filter (where created_at >= $1 and created_at < $2) as opened,
                   count(*) filter (where status = 'filled' and closed_at >= $1
@@ -277,19 +282,75 @@ async def _coverage(
     detail = f"Gaps: {g['opened']} opened, {g['filled']} filled, {len(gaps)} still open"
     if g["days"] is not None:
         detail += f". Typical time to fill: {g['days']:.0f} days"
+    found, asked, questions = check or (0, 0, [])
+    if check is None:
+        need = "The search check did not run for this week"
+    elif asked < memory.BANK_SIZE:
+        need = f"{asked} of {memory.BANK_SIZE} test questions approved so far"
+    else:
+        need = None
     return _measure(
-        "",
-        detail,
-        None,
-        [
+        f"{found} of {asked}",
+        f"Questions whose record search finds. {detail}" if not need else detail,
+        round(100 * found / asked, 1) if asked else None,
+        [_line(q["question"], q["state"], "/brain?tab=test") for q in questions]
+        + [
             _line(
-                _cut(x["question"], 200),
+                f"Gap: {_cut(x['question'], 200)}",
                 f"Open since {x['created_at'].astimezone(clock.WAT):%d %b %Y}",
                 "/brain",
             )
             for x in gaps
         ],
-        need=f"Needs {BANK_SIZE} verified test questions (part 3)",
+        need=need,
+    )
+
+
+MARKS = {
+    "correct": "correct",
+    "incorrect": "incorrect",
+    "unsupported": "unsupported",
+    "outdated": "outdated",
+    "retrieval_failure": "record not found",
+    "coverage_gap": "no record yet",
+}
+
+
+async def _accuracy(conn: asyncpg.Connection, b: datetime) -> dict[str, Any]:
+    """The newest full run, once Bimad has marked every answer."""
+    rows = await memory.last_run(conn, b)
+    if not rows:
+        return _measure("", "", None, [], need="No full memory test yet")
+    label = rows[0]["run_label"]
+    when = f"{rows[0]['run_started_at'].astimezone(clock.WAT):%d %b %Y}"
+    n, marked = len(rows), sum(r["mark"] is not None for r in rows)
+    good = sum(r["mark"] == "correct" for r in rows)
+    detail = f"{label} test, {when}"
+    if marked == n:
+        detail += f": {_tally([MARKS[r['mark']] for r in rows])}"
+        first = await memory.first_questions(conn)
+        new = [r for r in rows if r["question_id"] not in first]
+        if new:
+            fresh = sum(r["mark"] == "correct" for r in new)
+            detail += (
+                f". First questions: {good - fresh} of {n - len(new)}, "
+                f"replacements: {fresh} of {len(new)}"
+            )
+    return _measure(
+        f"{good} of {n}",
+        detail,
+        round(100 * good / n, 1),
+        [
+            _line(
+                f"{r['question']}: {MARKS[r['mark']] if r['mark'] else 'not marked yet'}",
+                f"Expected: {r['expected_answer'] or 'no record yet'}\n"
+                f"Imperium: {_cut(r['answer']) or 'did not know'}\n"
+                f"Record: {r['record_title'] or 'none'}",
+                "/brain?tab=test",
+            )
+            for r in rows
+        ],
+        need=None if marked == n else f"{marked} of {n} answers marked so far",
     )
 
 
@@ -450,7 +511,15 @@ async def build(conn: asyncpg.Connection, start: date) -> None:
             "select question from work.followups where status in ('pending', 'asked')"
         )
     }
-    ask = [q for q in (_cut(g["question"], 500) for g in gaps) if q not in asked][:5]
+    # The search check sees the records as they are now, so an older week keeps the
+    # result it already has.
+    check = None
+    if start >= last_full_week(clock.now_wat().date()):
+        check = await memory.coverage(conn)
+    missing = [q for q in check[2] if not q["found"]] if check else []
+    wanted = [_cut(g["question"], 500) for g in gaps]
+    wanted += [q["question"] for q in missing if q["state"] == "No record yet"]
+    ask = [q for q in dict.fromkeys(wanted) if q not in asked][:5]
     sections: list[tuple[str, str, list[Line]]] = [
         (
             "facts",
@@ -500,18 +569,27 @@ async def build(conn: asyncpg.Connection, start: date) -> None:
                     "/brain",
                 )
                 for g in gaps[:10]
+            ]
+            + [
+                _line(f"Test question: {q['question']}", q["state"], "/brain?tab=test")
+                for q in missing
             ],
         ),
         ("ask", "Questions to ask next week", [_line(q) for q in ask]),
     ]
     measures = {
         "growth": await _growth(conn, a, b, units),
-        "coverage": await _coverage(conn, a, b, gaps),
-        "accuracy": _measure("", "", None, [], need="No full memory test yet (part 3)"),
+        "coverage": await _coverage(conn, a, b, gaps, check),
+        "accuracy": await _accuracy(conn, b),
         "corrections": await _corrections(conn, b),
         "decisions": await _decisions(conn, b),
         "impact": await _impact(conn, b),
     }
+    if check is None:
+        old = await conn.fetchval(
+            "select measures -> 'coverage' from work.learning_reports where week_start = $1", start
+        )
+        measures["coverage"] = old or measures["coverage"]
     await conn.execute(
         """insert into work.learning_reports
                (week_start, sections, measures, agreement, partial, generated_at)
