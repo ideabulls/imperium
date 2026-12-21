@@ -245,6 +245,12 @@ async def weekly_report(payload: dict[str, Any]) -> str:
     return await build_weekly(week_start_of(_day(payload)))
 
 
+async def learning_report(payload: dict[str, Any]) -> str:
+    from app.modules.learning.engine import job
+
+    return await job(_day(payload))
+
+
 async def knowledge_review(payload: dict[str, Any]) -> str:
     """Tell the curator about approved knowledge that is due for review."""
     day = _day(payload)
@@ -332,6 +338,7 @@ HANDLERS: dict[str, Handler] = {
     "sales.push": sales_push,
     "export.full": export_note,
     "report.weekly": weekly_report,
+    "learning.weekly": learning_report,
     "brain.review_dates": knowledge_review,
     "checkin.build": build_checkins,
     "analysis.start": deadline_and_analysis,
