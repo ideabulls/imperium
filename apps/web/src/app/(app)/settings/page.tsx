@@ -12,6 +12,7 @@ type Settings = {
   ai_model: string;
   ai_effort: string;
   brief_reruns_per_day: number;
+  corrections_from: string;
   _options: { ai_model: string[]; ai_effort: string[]; kpi_labels: Record<string, string> };
 };
 
@@ -95,6 +96,11 @@ export default function SettingsPage() {
               <input type="number" min={0} max={10} className={field} value={s.brief_reruns_per_day}
                 onChange={(e) => setS({ ...s, brief_reruns_per_day: Number(e.target.value) })} onBlur={() => save("brief_reruns_per_day", s.brief_reruns_per_day)} />
             </label>
+            <label className="flex items-center justify-between gap-2">Learn from your corrections from
+              <input type="date" required className="rounded-md border border-line px-2 py-1" value={s.corrections_from}
+                onChange={(e) => setS({ ...s, corrections_from: e.target.value })} onBlur={(e) => { if (e.target.value) void save("corrections_from", e.target.value); }} />
+            </label>
+            <p className="text-xs text-muted">From this day the daily brief reads your past corrections, approved knowledge and decisions, and strategy reviews read your corrections. It starts after the 30-day baseline so you can compare before and after.</p>
           </div>
         </Card>
         <Card title={`Phase · now ${PHASES[s.current_phase]}`}>
