@@ -12,7 +12,7 @@ const OUT = process.argv[2] ?? "preview-shots";
 
 const SIZES = { desktop: { width: 1440, height: 900 }, tablet: { width: 1024, height: 768 }, phone: { width: 390, height: 844 } };
 
-async function shoot(browser, { name, who, path, size, theme, prefs = {}, act }) {
+async function shoot(browser, { name, who, path, size, theme, prefs = {}, act, full }) {
   const ctx = await browser.newContext({ viewport: SIZES[size], deviceScaleFactor: 2, colorScheme: theme, isMobile: size === "phone", hasTouch: size === "phone" });
   await ctx.addInitScript((p) => {
     for (const [k, v] of Object.entries(p)) localStorage.setItem(k, v);
@@ -34,25 +34,40 @@ async function shoot(browser, { name, who, path, size, theme, prefs = {}, act })
     tag.style.cssText = "position:fixed;right:12px;bottom:72px;z-index:99;background:#7956f3;color:#fff;font:600 11px/1 Inter,sans-serif;padding:6px 9px;border-radius:999px;opacity:.9";
     document.body.appendChild(tag);
   });
-  await page.waitForTimeout(700);
-  await page.screenshot({ path: `${OUT}/${name}.png` });
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: !!full });
   await ctx.close();
 }
 
-const SHOTS = [
-  { name: "01-founder-desktop-light", who: "founder", path: "/radar", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "0" } },
-  { name: "02-founder-desktop-dark", who: "founder", path: "/radar", size: "desktop", theme: "dark", prefs: { "imperium.nav.compact": "0" } },
-  { name: "03-founder-compact-notifications-light", who: "founder", path: "/radar", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "1" },
-    act: (p) => p.locator("aside").getByRole("button", { name: /Notifications/ }).click() },
-  { name: "04-founder-tablet-dark", who: "founder", path: "/radar", size: "tablet", theme: "dark" },
-  { name: "05-founder-phone-light", who: "founder", path: "/radar", size: "phone", theme: "light" },
-  { name: "06-staff-phone-light", who: "staff", path: "/today", size: "phone", theme: "light" },
-  { name: "07-staff-phone-dark", who: "staff", path: "/today", size: "phone", theme: "dark" },
-  { name: "08-staff-phone-more-dark", who: "staff", path: "/today", size: "phone", theme: "dark", act: (p) => p.getByRole("button", { name: "More" }).click() },
-  { name: "09-staff-desktop-light", who: "staff", path: "/today", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "0" } },
-  { name: "10-sign-in-desktop-light", who: null, path: "/sign-in", size: "desktop", theme: "light" },
-  { name: "11-sign-in-phone-dark", who: null, path: "/sign-in", size: "phone", theme: "dark" },
-];
+const STAGES = {
+  1: [
+    { name: "01-founder-desktop-light", who: "founder", path: "/radar", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "0" } },
+    { name: "02-founder-desktop-dark", who: "founder", path: "/radar", size: "desktop", theme: "dark", prefs: { "imperium.nav.compact": "0" } },
+    { name: "03-founder-compact-notifications-light", who: "founder", path: "/radar", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "1" },
+      act: (p) => p.locator("aside").getByRole("button", { name: /Notifications/ }).click() },
+    { name: "04-founder-tablet-dark", who: "founder", path: "/radar", size: "tablet", theme: "dark" },
+    { name: "05-founder-phone-light", who: "founder", path: "/radar", size: "phone", theme: "light" },
+    { name: "06-staff-phone-light", who: "staff", path: "/today", size: "phone", theme: "light" },
+    { name: "07-staff-phone-dark", who: "staff", path: "/today", size: "phone", theme: "dark" },
+    { name: "08-staff-phone-more-dark", who: "staff", path: "/today", size: "phone", theme: "dark", act: (p) => p.getByRole("button", { name: "More" }).click() },
+    { name: "09-staff-desktop-light", who: "staff", path: "/today", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "0" } },
+    { name: "10-sign-in-desktop-light", who: null, path: "/sign-in", size: "desktop", theme: "light" },
+    { name: "11-sign-in-phone-dark", who: null, path: "/sign-in", size: "phone", theme: "dark" },
+  ],
+  2: [
+    { name: "01-radar-desktop-light-full", who: "founder", path: "/radar", size: "desktop", theme: "light", full: true, prefs: { "imperium.nav.compact": "0" } },
+    { name: "02-radar-desktop-dark-full", who: "founder", path: "/radar", size: "desktop", theme: "dark", full: true, prefs: { "imperium.nav.compact": "0" } },
+    { name: "03-radar-phone-light-full", who: "founder", path: "/radar", size: "phone", theme: "light", full: true },
+    { name: "04-radar-phone-dark", who: "founder", path: "/radar", size: "phone", theme: "dark" },
+    { name: "05-brief-desktop-light-full", who: "founder", path: "/brief", size: "desktop", theme: "light", full: true, prefs: { "imperium.nav.compact": "0" } },
+    { name: "06-brief-desktop-dark", who: "founder", path: "/brief", size: "desktop", theme: "dark", prefs: { "imperium.nav.compact": "0" } },
+    { name: "07-brief-rules-drawer-light", who: "founder", path: "/brief", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "0" },
+      act: (p) => p.getByRole("button", { name: /rules check/ }).click() },
+    { name: "08-brief-phone-light-full", who: "founder", path: "/brief", size: "phone", theme: "light", full: true },
+    { name: "09-radar-tablet-light", who: "founder", path: "/radar", size: "tablet", theme: "light" },
+  ],
+};
+const SHOTS = STAGES[process.env.STAGE ?? "2"];
 
 const browser = await chromium.launch();
 const only = process.env.ONLY;

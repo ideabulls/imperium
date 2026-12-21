@@ -29,6 +29,9 @@ function initials(name: string) {
     .join("");
 }
 
+// Executive screens that use the full desktop width.
+const WIDE = ["/radar", "/brief"];
+
 const isActive = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
 
 /*
@@ -346,7 +349,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           </header>
 
-          <main key={path} className="mx-auto w-full max-w-4xl animate-enter px-4 pb-28 pt-5 md:px-8 md:pb-10 md:pt-8">
+          <main key={path} className={`mx-auto w-full ${WIDE.some((w) => isActive(path, w)) ? "max-w-6xl" : "max-w-4xl"} animate-enter px-4 pb-28 pt-5 md:px-8 md:pb-10 md:pt-8`}>
             {away && !founder ? (
               <p className="mb-5 flex items-start gap-2.5 rounded-xl border border-warn/25 bg-warn/10 px-4 py-3 text-sm text-ink">
                 <Icon name="calendar" size={18} className="mt-0.5 text-warn" />
