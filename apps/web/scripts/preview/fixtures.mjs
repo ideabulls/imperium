@@ -187,7 +187,12 @@ export function fixturesFor(who) {
   if (who === "founder") {
     return { ...common, "/radar": radar, "/checkins/overview": overview, "/strategy/initiatives": initiatives, "/objectives": objectives,
       "/sales/summary": sales, "/queue": queue, "/brief": brief,
-      "/strategy/initiatives/i4": detail4, "/ask/mine": questions, "/knowledge": knowledge, "/knowledge/gaps/open": [
+      "/strategy/initiatives/i4": detail4, "/ask/mine": questions, "/knowledge": knowledge, "/escalations": [
+        { id: "e1", rule_key: "task_overdue", subject_name: "Abdul Bello", record_type: "task", record_id: "t5", level: 3, title: "#39 Draft new payment terms letter is 3 days overdue", detail: "Blocked: waiting for legal wording.", opened_at: "2026-12-18T09:00:00Z", raised_at: iso(7, 0), resolved_at: null, resolution: null },
+        { id: "e2", rule_key: "checkin_missed", subject_name: "Joy Eze", record_type: null, record_id: null, level: 2, title: "Missed 2 check-ins this week", detail: null, opened_at: "2026-12-19T11:00:00Z", raised_at: iso(7, 0), resolved_at: null, resolution: null },
+        { id: "e3", rule_key: "ack_overdue", subject_name: "Queen Okafor", record_type: "task", record_id: "t3", level: 1, title: "#47 Book auditor walkthrough not acknowledged", detail: "Assigned 4 working hours ago.", opened_at: iso(9, 0), raised_at: iso(13, 0), resolved_at: null, resolution: null },
+        { id: "e4", rule_key: "log_missed", subject_name: "Yusuf Bello", record_type: null, record_id: null, level: 0, title: "Daily Log not sent yesterday", detail: null, opened_at: iso(7, 0), raised_at: iso(7, 0), resolved_at: null, resolution: null }],
+      "/meetings": meetings, "/hub": posts, "/knowledge/gaps/open": [
         { id: "g1", question: "What is our policy on client site visits at weekends?", raised_by_name: "Abdul Bello", status: "open", created_at: iso(11, 0) }] };
   }
   return {

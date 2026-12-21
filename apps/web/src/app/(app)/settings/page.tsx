@@ -99,10 +99,10 @@ export default function SettingsPage() {
         </Card>
         <Card title={`Phase · now ${PHASES[s.current_phase]}`}>
           <form className="flex flex-col gap-2 text-sm" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); void save("current_phase", Number(f.get("phase")), { reason }); }}>
-            <select name="phase" defaultValue={s.current_phase} className="rounded-md border border-line px-2 py-1">
+            <select aria-label="Phase" name="phase" defaultValue={s.current_phase} className="rounded-md border border-line px-2 py-1">
               {[1, 2, 3, 4, 5].map((p) => <option key={p} value={p}>{PHASES[p]}</option>)}
             </select>
-            <input required value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why change the phase?" className="rounded-md border border-line px-3 py-2" />
+            <input aria-label="Why change the phase?" required value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why change the phase?" className="rounded-md border border-line px-3 py-2" />
             <Button type="submit" variant="plain">Change phase</Button>
           </form>
         </Card>

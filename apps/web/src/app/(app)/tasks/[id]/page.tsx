@@ -92,7 +92,7 @@ export default function TaskPage() {
       <div className="flex flex-col gap-4">
         <ErrorNote message={error} />
         {t.initiative_id ? (
-          <Link href={`/strategy?id=${t.initiative_id}`} className="text-sm text-brand underline">Part of strategy S-{t.initiative_number}</Link>
+          <Link href={`/strategy?id=${t.initiative_id}`} className="text-sm text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">Part of strategy S-{t.initiative_number}</Link>
         ) : null}
         <Card title="Status">
           <p className="mb-3 flex flex-wrap items-center gap-2 text-sm">

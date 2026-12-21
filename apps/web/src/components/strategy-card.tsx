@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button, ErrorNote } from "@/components/form";
+import { Button, ErrorNote, fieldClass } from "@/components/form";
+import { AiTag, Badge } from "@/components/ui";
 import { api } from "@/lib/api";
 import { CATEGORY, money, type Proposal } from "@/lib/strategy";
 import { fmtDay } from "@/lib/tasks";
@@ -10,7 +11,7 @@ type Person = { id: string; full_name: string; role: string };
 type Objective = { id: string; title: string };
 export type StrategyDraft = { id: string; title: string; risk: string; rationale: string | null; body: Record<string, unknown> };
 
-const field = "rounded-md border border-line bg-surface px-2 py-1.5 text-sm";
+const field = fieldClass;
 
 // Shared lookups for every strategy card on the page.
 let lookups: Promise<[Person[], Objective[]]> | null = null;
@@ -24,9 +25,9 @@ function loadLookups() {
 
 function Section({ title, children, tone }: { title: string; children: React.ReactNode; tone?: string }) {
   return (
-    <div className={tone ? `rounded-md p-2 ${tone}` : ""}>
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted">{title}</p>
-      <div className="text-sm">{children}</div>
+    <div className={`rounded-xl border p-3 ${tone ? `border-warn/30 ${tone}` : "border-line/70 bg-surface"}`}>
+      <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">{title}</p>
+      <div className="text-sm leading-relaxed text-ink">{children}</div>
     </div>
   );
 }
@@ -35,8 +36,8 @@ function View({ p, name, objective }: { p: Proposal; name: (id: string) => strin
   const benefit = money(p.benefit.amount, p.benefit.currency);
   const cost = money(p.cost.amount, p.cost.currency);
   return (
-    <div className="flex flex-col gap-2">
-      <p className="text-base font-semibold">{p.title}</p>
+    <div className="flex flex-col gap-2.5">
+      <p className="font-display text-lg font-semibold leading-snug text-ink">{p.title}</p>
       <p className="text-xs text-muted">{CATEGORY[p.category] ?? p.category} · Objective: {objective}</p>
       <Section title="Why">{p.justification}</Section>
       {p.evidence.length ? (
@@ -112,7 +113,7 @@ function Edit({ p, setP, people, objectives }: { p: Proposal; setP: (p: Proposal
           <option value="new">New objective…</option>
         </select>
         {p.objective_id ? null : (
-          <input required minLength={3} maxLength={200} placeholder="New objective title" value={p.new_objective?.title ?? ""}
+          <input aria-label="New objective title" required minLength={3} maxLength={200} placeholder="New objective title" value={p.new_objective?.title ?? ""}
             onChange={(e) => set("new_objective", { title: e.target.value })} className={`${field} flex-1`} />
         )}
       </div>
@@ -152,7 +153,7 @@ function Edit({ p, setP, people, objectives }: { p: Proposal; setP: (p: Proposal
         </div>
       ))}
       {p.tasks.length < 8 && staff.length ? (
-        <button type="button" className="self-start text-xs text-brand underline"
+        <button type="button" className="self-start text-xs text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand"
           onClick={() => set("tasks", [...p.tasks, { title: "", owner_id: p.lead_id, due_on: p.review_on, definition_of_done: null, effort_size: null }])}>
           Add a task
         </button>
@@ -205,10 +206,11 @@ export function StrategyCard({ d, onDone }: { d: StrategyDraft; onDone: () => vo
   }
 
   return (
-    <li className="py-3">
-      <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-        <span className="rounded bg-risk/10 px-1.5 py-0.5 font-medium text-risk">{d.risk} risk</span>
-        <span>{d.title}</span>
+    <li className="py-4 first:pt-1">
+      <p className="mb-2.5 flex flex-wrap items-center gap-2 text-xs text-muted">
+        <AiTag status="strategy proposal, waiting for you" />
+        <Badge tone={d.risk === "low" ? "ok" : d.risk === "medium" ? "warn" : "risk"}>{d.risk} risk</Badge>
+        <span className="font-medium text-ink">{d.title}</span>
       </p>
       {mode === "edit" ? (
         <form onSubmit={(e) => { e.preventDefault(); void decide("approve", { edited_body: p }); }} className="flex flex-col gap-2">
@@ -226,7 +228,7 @@ export function StrategyCard({ d, onDone }: { d: StrategyDraft; onDone: () => vo
           <ErrorNote message={error} />
           {mode === "reject" ? (
             <form className="mt-2 flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void decide("reject", { reason }); }}>
-              <textarea rows={2} required value={reason} onChange={(e) => setReason(e.target.value)} className={field}
+              <textarea aria-label="Why is it rejected?" rows={2} required value={reason} onChange={(e) => setReason(e.target.value)} className={field}
                 placeholder="Why is it rejected? Kept with the proposal for your records." />
               <div className="flex gap-2">
                 <Button type="submit" variant="danger" disabled={busy}>Reject</Button>

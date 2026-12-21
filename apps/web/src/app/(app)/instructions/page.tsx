@@ -75,7 +75,7 @@ function Composer({ row, day, onChange }: { row: Row; day: string; onChange: () 
             {row.open_tasks.map((t) => <option key={t.id} value={t.id}>#{t.number} {t.title}{t.overdue ? " (overdue)" : ""}</option>)}
           </select>
         ) : null}
-        <input value={text} onChange={(e) => setText(e.target.value)} required maxLength={2000} placeholder={released ? "Add a correction (they will be notified)" : "What should they do or know today?"} className={`${field} flex-1`} />
+        <input aria-label="Instruction" value={text} onChange={(e) => setText(e.target.value)} required maxLength={2000} placeholder={released ? "Add a correction (they will be notified)" : "What should they do or know today?"} className={`${field} flex-1`} />
         <Button type="submit" variant="plain">Add</Button>
       </form>
     </Card>

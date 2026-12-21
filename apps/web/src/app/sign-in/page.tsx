@@ -34,7 +34,7 @@ export default function SignIn() {
     <AuthFrame title="Sign in" sub="Afroshine's management rhythm, every working day.">
       {needsSetup ? (
         <p className="mb-4 rounded-md bg-brand/10 px-3 py-2 text-sm">
-          Imperium is not set up yet. <Link className="font-medium text-brand underline" href="/setup">Create the founder account</Link>
+          Imperium is not set up yet. <Link className="font-medium text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand" href="/setup">Create the founder account</Link>
         </p>
       ) : null}
       <form className="flex flex-col gap-3" onSubmit={submit}>

@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
-import { Button, ErrorNote } from "@/components/form";
-import { Card, Empty, PageTitle } from "@/components/ui";
+import { Button, ErrorNote, fieldClass } from "@/components/form";
+import { Card, Empty, PageTitle, Tabs, Loading } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmtDay, STATE_LABEL } from "@/lib/tasks";
 
@@ -14,7 +14,7 @@ type Meeting = { id: string; title: string; held_on: string; kind: string; count
 type Person = { id: string; full_name: string; role: string };
 type Objective = { id: string; title: string };
 
-const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
+const field = fieldClass;
 const KIND: Record<string, string> = { internal: "Internal", client: "Client", vendor: "Vendor", government: "Government", other: "Other" };
 const DSTATUS: Record<string, [string, string]> = {
   active: ["In force", "text-ok"],
@@ -53,10 +53,10 @@ function DecisionItem({ d, founder, onChange }: { d: Decision; founder: boolean;
       {founder && d.status === "active" ? (
         reversing ? (
           <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); act("reverse", { reason }); }}>
-            <input required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why it is reversed" className={`${field} flex-1`} />
+            <input aria-label="Why it is reversed" required minLength={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why it is reversed" className={`${field} flex-1`} />
             <Button type="submit" variant="plain">Reverse</Button>
           </form>
-        ) : <button onClick={() => setReversing(true)} className="mt-1 text-xs text-brand underline">Reverse this decision</button>
+        ) : <button onClick={() => setReversing(true)} className="mt-1 text-xs text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">Reverse this decision</button>
       ) : null}
     </li>
   );
@@ -134,13 +134,13 @@ function CloseMeeting({ onSaved, onCancel }: { onSaved: () => void; onCancel: ()
     <Card title="Close a meeting (about 3 minutes)">
       <form onSubmit={submit} className="flex flex-col gap-3">
         <ErrorNote message={error} />
-        <input name="title" required minLength={3} maxLength={200} placeholder="What was the meeting? e.g. Client visit: Lagos State ICT" className={field} />
+        <input aria-label="What was the meeting?" name="title" required minLength={3} maxLength={200} placeholder="What was the meeting? e.g. Client visit: Lagos State ICT" className={field} />
         <div className="grid gap-3 sm:grid-cols-3">
           <input type="date" name="held_on" className={field} aria-label="Date (today if empty)" />
-          <select name="kind" defaultValue="internal" className={field}>
+          <select aria-label="Meeting type" name="kind" defaultValue="internal" className={field}>
             {Object.entries(KIND).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
-          <input name="counterpart" maxLength={200} placeholder="With whom (company or person)" className={field} />
+          <input aria-label="With whom" name="counterpart" maxLength={200} placeholder="With whom (company or person)" className={field} />
         </div>
         <fieldset className="text-sm">
           <legend className="mb-1 font-medium">Who else was there</legend>
@@ -153,8 +153,8 @@ function CloseMeeting({ onSaved, onCancel }: { onSaved: () => void; onCancel: ()
             ))}
           </div>
         </fieldset>
-        <textarea name="summary" rows={3} maxLength={4000} placeholder="What happened, in a few lines" className={field} />
-        <select name="objective_id" defaultValue="" className={field}>
+        <textarea aria-label="What happened, in a few lines" name="summary" rows={3} maxLength={4000} placeholder="What happened, in a few lines" className={field} />
+        <select aria-label="Objective" name="objective_id" defaultValue="" className={field}>
           <option value="">Serves objective: none</option>
           {objectives.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}
         </select>
@@ -164,16 +164,16 @@ function CloseMeeting({ onSaved, onCancel }: { onSaved: () => void; onCancel: ()
           <p className="mb-2 text-xs text-muted">Each action becomes a suggested task. It starts once Bimad approves it.</p>
           {actions.map((a, i) => (
             <div key={i} className="mb-2 grid gap-2 sm:grid-cols-[1fr_10rem_9rem]">
-              <input value={a.title} onChange={(e) => setActions((x) => x.map((y, j) => (j === i ? { ...y, title: e.target.value } : y)))} placeholder="What needs doing" className={field} />
-              <select value={a.owner_id} onChange={(e) => setActions((x) => x.map((y, j) => (j === i ? { ...y, owner_id: e.target.value } : y)))} className={field}>
+              <input aria-label="What needs doing" value={a.title} onChange={(e) => setActions((x) => x.map((y, j) => (j === i ? { ...y, title: e.target.value } : y)))} placeholder="What needs doing" className={field} />
+              <select aria-label="Action owner" value={a.owner_id} onChange={(e) => setActions((x) => x.map((y, j) => (j === i ? { ...y, owner_id: e.target.value } : y)))} className={field}>
                 <option value="">Owner</option>
                 <option value={me?.id ?? ""}>Me</option>
                 {people.filter((p) => p.role !== "founder").map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
               </select>
-              <input type="date" value={a.due_on} onChange={(e) => setActions((x) => x.map((y, j) => (j === i ? { ...y, due_on: e.target.value } : y)))} className={field} />
+              <input type="date" aria-label="Action due date" value={a.due_on} onChange={(e) => setActions((x) => x.map((y, j) => (j === i ? { ...y, due_on: e.target.value } : y)))} className={field} />
             </div>
           ))}
-          <button type="button" onClick={() => setActions((x) => [...x, { title: "", owner_id: "", due_on: "" }])} className="text-xs text-brand underline">Add another action</button>
+          <button type="button" onClick={() => setActions((x) => [...x, { title: "", owner_id: "", due_on: "" }])} className="text-xs text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">Add another action</button>
         </div>
 
         <div className="text-sm">
@@ -181,12 +181,12 @@ function CloseMeeting({ onSaved, onCancel }: { onSaved: () => void; onCancel: ()
           {me?.role !== "founder" ? <p className="mb-2 text-xs text-muted">Decisions go to Bimad to confirm before they count.</p> : null}
           {decisions.map((d, i) => (
             <div key={i} className="mb-2 flex flex-col gap-2 rounded-md border border-line p-2">
-              <input value={d.title} onChange={(e) => setDecisions((x) => x.map((y, j) => (j === i ? { ...y, title: e.target.value } : y)))} placeholder="Short name, e.g. Offer a 2-week pilot" className={field} />
-              <input value={d.decision} onChange={(e) => setDecisions((x) => x.map((y, j) => (j === i ? { ...y, decision: e.target.value } : y)))} placeholder="What was decided" className={field} />
-              <input value={d.reason} onChange={(e) => setDecisions((x) => x.map((y, j) => (j === i ? { ...y, reason: e.target.value } : y)))} placeholder="Why (optional)" className={field} />
+              <input aria-label="Short name" value={d.title} onChange={(e) => setDecisions((x) => x.map((y, j) => (j === i ? { ...y, title: e.target.value } : y)))} placeholder="Short name, e.g. Offer a 2-week pilot" className={field} />
+              <input aria-label="What was decided" value={d.decision} onChange={(e) => setDecisions((x) => x.map((y, j) => (j === i ? { ...y, decision: e.target.value } : y)))} placeholder="What was decided" className={field} />
+              <input aria-label="Why" value={d.reason} onChange={(e) => setDecisions((x) => x.map((y, j) => (j === i ? { ...y, reason: e.target.value } : y)))} placeholder="Why (optional)" className={field} />
             </div>
           ))}
-          <button type="button" onClick={() => setDecisions((x) => [...x, { title: "", decision: "", reason: "" }])} className="text-xs text-brand underline">Add a decision</button>
+          <button type="button" onClick={() => setDecisions((x) => [...x, { title: "", decision: "", reason: "" }])} className="text-xs text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">Add a decision</button>
         </div>
 
         <div className="flex gap-2">
@@ -213,12 +213,12 @@ function DecisionLog({ founder }: { founder: boolean }) {
   return (
     <>
       <div className="mb-3 flex flex-wrap gap-2">
-        <select value={status} onChange={(e) => setStatus(e.target.value)} className={field}>
+        <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className={field}>
           <option value="active">In force</option>
           <option value="proposed">Waiting for Bimad</option>
           <option value="all">All</option>
         </select>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search decisions" className={`${field} flex-1`} />
+        <input aria-label="Search decisions" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search decisions" className={`${field} flex-1`} />
         {founder && !adding ? <Button variant="plain" onClick={() => setAdding(true)}>Log a decision</Button> : null}
       </div>
       {adding ? (
@@ -236,9 +236,9 @@ function DecisionLog({ founder }: { founder: boolean }) {
                 load();
               } catch (err) { setError((err as Error).message); }
             }}>
-              <input name="title" required minLength={3} placeholder="Short name" className={field} />
-              <textarea name="decision" required minLength={3} rows={2} placeholder="What was decided" className={field} />
-              <input name="reason" placeholder="Why (optional)" className={field} />
+              <input aria-label="Short name" name="title" required minLength={3} placeholder="Short name" className={field} />
+              <textarea aria-label="What was decided" name="decision" required minLength={3} rows={2} placeholder="What was decided" className={field} />
+              <input aria-label="Why" name="reason" placeholder="Why (optional)" className={field} />
               <label className="flex items-center gap-2 text-sm text-muted">Revisit on <input type="date" name="revisit_on" className={field} /></label>
               <div className="flex gap-2"><Button type="submit">Save</Button><Button type="button" variant="plain" onClick={() => setAdding(false)}>Cancel</Button></div>
             </form>
@@ -246,7 +246,7 @@ function DecisionLog({ founder }: { founder: boolean }) {
         </div>
       ) : null}
       <ErrorNote message={error} />
-      {!rows ? <Empty>Loading…</Empty> : rows.length === 0 ? <Empty>No decisions here yet.</Empty> : (
+      {!rows ? <Loading /> : rows.length === 0 ? <Empty>No decisions here yet.</Empty> : (
         <Card title="Decision Log">
           <ul className="divide-y divide-line">{rows.map((d) => <DecisionItem key={d.id} d={d} founder={founder} onChange={load} />)}</ul>
         </Card>
@@ -266,20 +266,17 @@ export default function MeetingsPage() {
     api.get<Meeting[]>("/meetings").then(setRows).catch((e: Error) => setError(e.message));
   }, []);
   useEffect(load, [load]);
-  const tabBtn = (k: typeof tab, l: string) => (
-    <button onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-sm ${tab === k ? "bg-brand text-brand-ink" : "text-muted"}`}>{l}</button>
-  );
   return (
     <>
       <PageTitle sub="Record what was said, decided and agreed, so nothing is lost after a meeting.">Meetings and decisions</PageTitle>
-      <div className="mb-4 flex gap-2">{tabBtn("meetings", "Meetings")}{tabBtn("decisions", "Decision Log")}</div>
+      <div className="mb-4"><Tabs label="Meetings sections" value={tab} onChange={setTab} items={[["meetings", "Meetings"], ["decisions", "Decision Log"]]} /></div>
       {tab === "decisions" ? <DecisionLog founder={founder} /> : (
         <>
           {closing ? (
             <div className="mb-4"><CloseMeeting onSaved={() => { setClosing(false); load(); }} onCancel={() => setClosing(false)} /></div>
           ) : <div className="mb-4"><Button onClick={() => setClosing(true)}>Close a meeting</Button></div>}
           <ErrorNote message={error} />
-          {!rows ? <Empty>Loading…</Empty> : rows.length === 0 ? <Empty>No meetings recorded yet.</Empty> : (
+          {!rows ? <Loading /> : rows.length === 0 ? <Empty>No meetings recorded yet.</Empty> : (
             <div className="flex flex-col gap-4">{rows.map((m) => <MeetingCard key={m.id} m={m} founder={founder} onChange={load} />)}</div>
           )}
         </>

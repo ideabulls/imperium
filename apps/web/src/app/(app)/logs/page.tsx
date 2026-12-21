@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
 import { FileList, Outcomes } from "@/components/daily-log";
 import { Button, ErrorNote } from "@/components/form";
-import { Card, Empty, PageTitle } from "@/components/ui";
+import { Card, Empty, PageTitle, Loading } from "@/components/ui";
 import { api } from "@/lib/api";
 import { BLOCKER_LABEL, type DailyLog, STATUS_LABEL, dayLabel } from "@/lib/dailylog";
 
@@ -66,7 +66,7 @@ function Entry({ log, founder, onChange }: { log: DailyLog; founder: boolean; on
           {log.outcomes.length ? <Outcomes log={{ ...log, founder_reply: null, blocker_status: "none" }} /> : null}
           {log.status !== "missed" ? (
             <div className="flex flex-col gap-2 sm:flex-row">
-              <input
+              <input aria-label="Short reply"
                 className="flex-1 rounded-md border border-line bg-surface px-3 py-2 text-sm"
                 placeholder="Short reply, e.g. Good catch, I'll call the client"
                 value={reply}
@@ -143,7 +143,7 @@ function FounderView() {
                   <td className={TONE[r.status]}>{STATUS_LABEL[r.status]}{r.blocker_status === "open" ? " · blocker" : ""}</td>
                   <td className="tabular-nums">{r.week_on_time} / {r.week_late} / {r.week_missed}</td>
                   <td className="text-right">
-                    <button type="button" className="text-brand underline" onClick={() => setPerson(person === r.user_id ? "" : r.user_id)}>
+                    <button type="button" className="text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand" onClick={() => setPerson(person === r.user_id ? "" : r.user_id)}>
                       {person === r.user_id ? "Show all" : "Only this person"}
                     </button>
                   </td>
@@ -153,7 +153,7 @@ function FounderView() {
           </table>
         </Card>
         <Card title="Last 14 days">
-          {logs === null ? <Empty>Loading…</Empty> : logs.length === 0 ? <Empty>No logs yet.</Empty> : (
+          {logs === null ? <Loading /> : logs.length === 0 ? <Empty>No logs yet.</Empty> : (
             <ul className="divide-y divide-line">
               {logs.map((l) => (
                 <Entry key={l.id} log={l} founder onChange={(n) => setLogs(logs.map((x) => (x.id === n.id ? n : x)))} />
@@ -178,7 +178,7 @@ function StaffView() {
       <PageTitle sub="Only you and Bimad can read your logs. Write today's log on the Today screen.">My Daily Logs</PageTitle>
       <ErrorNote message={error} />
       <Card title={logs ? `${written} of ${logs.length} written` : "History"}>
-        {logs === null ? <Empty>Loading…</Empty> : logs.length === 0 ? <Empty>No logs yet.</Empty> : (
+        {logs === null ? <Loading /> : logs.length === 0 ? <Empty>No logs yet.</Empty> : (
           <ul className="divide-y divide-line">
             {logs.map((l) => (
               <Entry key={l.id} log={l} founder={false} onChange={(n) => setLogs(logs.map((x) => (x.id === n.id ? n : x)))} />

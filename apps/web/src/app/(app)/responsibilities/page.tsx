@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Button, ErrorNote } from "@/components/form";
+import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { Card, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 
 type Hat = { id: string; key: string; name: string; owner_id: string | null; owner_name: string | null; backup_id: string | null; backup_name: string | null; weight: "primary" | "secondary" | null };
 type User = { id: string; full_name: string; status: string; role: string };
 
-const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
+const field = fieldClass;
 
 function QuestionsEditor({ initial, onSave, label }: { initial: string[]; onSave: (q: string[]) => Promise<void>; label: string }) {
   const [qs, setQs] = useState<string[]>([...initial, "", "", ""].slice(0, 3));
@@ -16,7 +16,7 @@ function QuestionsEditor({ initial, onSave, label }: { initial: string[]; onSave
     <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void onSave(qs.filter((q) => q.trim())); }}>
       <p className="text-xs text-muted">Check-in questions for this area (1 to 3). Imperium rotates them through the week.</p>
       {qs.map((q, i) => (
-        <input key={i} value={q} required={i === 0} minLength={5} maxLength={300} placeholder={`Question ${i + 1}${i ? " (optional)" : ""}`}
+        <input key={i} aria-label={`Question ${i + 1}`} value={q} required={i === 0} minLength={5} maxLength={300} placeholder={`Question ${i + 1}${i ? " (optional)" : ""}`}
           onChange={(e) => setQs(qs.map((x, j) => (j === i ? e.target.value : x)))} className={field} />
       ))}
       <Button type="submit" variant="plain">{label}</Button>
@@ -41,7 +41,7 @@ function AreaTools({ h, onChange, onError }: { h: Hat; onChange: () => void; onE
   }
   return (
     <div className="sm:col-span-4">
-      <button onClick={toggle} className="text-xs text-brand underline">{open ? "Close" : "Questions and settings"}</button>
+      <button onClick={toggle} className="text-xs text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">{open ? "Close" : "Questions and settings"}</button>
       {open && qs ? (
         <div className="mt-2 flex flex-col gap-3 rounded-md bg-canvas p-3">
           <QuestionsEditor initial={qs} label="Save questions" onSave={async (q) => {
@@ -61,7 +61,7 @@ function NewArea({ onCreated, onError }: { onCreated: () => void; onError: (m: s
   return (
     <Card title="New area">
       <div className="flex flex-col gap-3">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. Digital marketing" minLength={3} maxLength={80} className={field} />
+        <input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. Digital marketing" minLength={3} maxLength={80} className={field} />
         <QuestionsEditor initial={[]} label="Create area" onSave={async (questions) => {
           try {
             await api.post("/hats", { name, questions });

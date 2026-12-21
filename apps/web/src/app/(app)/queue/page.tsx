@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Button, ErrorNote } from "@/components/form";
+import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { StrategyCard } from "@/components/strategy-card";
-import { Card, Empty, PageTitle } from "@/components/ui";
+import { AiTag, Badge, Card, Empty, PageSkeleton, PageTitle, Tabs, type BadgeTone } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmtDay, fmtTime } from "@/lib/tasks";
 
@@ -22,8 +22,8 @@ type Followup = { id: string; full_name: string; question: string; ask_on: strin
 type Person = { id: string; full_name: string; role: string };
 
 const WINDOW: Record<number, string> = { 1: "11:00 window", 2: "13:00 window", 3: "16:00 window" };
-const RISK: Record<string, string> = { low: "bg-ok/10 text-ok", medium: "bg-warn/15 text-warn", high: "bg-risk/10 text-risk" };
-const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
+const RISK: Record<string, BadgeTone> = { low: "ok", medium: "warn", high: "risk" };
+const field = fieldClass;
 
 function mainText(d: Draft) {
   const b = d.body;
@@ -46,20 +46,21 @@ function DraftCard({ d, onDone }: { d: Draft; onDone: () => void }) {
     }
   }
   return (
-    <li className="py-3">
-      <p className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted">
-        <span className={`rounded px-1.5 py-0.5 font-medium ${RISK[d.risk]}`}>{d.risk} risk</span>
-        <span>{d.title}</span>
+    <li className="py-4 first:pt-1">
+      <p className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+        <AiTag status="draft, waiting for you" />
+        <Badge tone={RISK[d.risk] ?? "neutral"}>{d.risk} risk</Badge>
+        <span className="font-medium text-ink">{d.title}</span>
       </p>
-      {d.capability_key === "ask.answer" ? <p className="text-sm text-muted">Question: {String(d.body.question ?? "")}</p> : null}
-      <p className="text-sm">{mainText(d)}</p>
-      {d.rationale ? <p className="mt-1 text-xs text-muted">{d.capability_key === "sales.prospect" ? "Flags" : "Why"}: {d.rationale}</p> : null}
+      {d.capability_key === "ask.answer" ? <p className="mb-1 text-sm text-muted">Question: {String(d.body.question ?? "")}</p> : null}
+      <p className="ai-edge rounded-xl border border-ai/20 bg-ai/[0.04] px-3.5 py-2.5 text-sm leading-relaxed text-ink">{mainText(d)}</p>
+      {d.rationale ? <p className="mt-1.5 text-xs text-muted">{d.capability_key === "sales.prospect" ? "Flags" : "Why"}: {d.rationale}</p> : null}
       {d.capability_key === "sales.prospect" ? (
-        <a href={`/sales?company=${String(d.body.company_id ?? "")}`} className="text-xs text-brand underline">See the evidence and score</a>
+        <a href={`/sales?company=${String(d.body.company_id ?? "")}`} className="text-xs text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">See the evidence and score</a>
       ) : null}
       <ErrorNote message={error} />
       {mode === "view" ? (
-        <div className="mt-2 flex gap-2">
+        <div className="mt-3 flex flex-wrap gap-2">
           <Button onClick={() => decide("approve")}>Approve</Button>
           {key && d.capability_key !== "sales.prospect" ? <Button variant="plain" onClick={() => setMode("edit")}>Edit</Button> : null}
           <Button variant="danger" onClick={() => { setMode("reject"); setText(""); }}>Reject</Button>
@@ -70,7 +71,7 @@ function DraftCard({ d, onDone }: { d: Draft; onDone: () => void }) {
           if (mode === "edit" && key) void decide("approve", { edited_body: { ...d.body, [key]: text } });
           else void decide("reject", { reason: text });
         }}>
-          <textarea rows={3} required value={text} onChange={(e) => setText(e.target.value)} className={field}
+          <textarea rows={3} required value={text} onChange={(e) => setText(e.target.value)} className={field} aria-label={mode === "reject" ? "Reason for rejecting" : "Edited text"}
             placeholder={mode === "reject" ? "Why is it rejected? (helps Imperium learn)" : undefined} />
           <div className="flex gap-2">
             <Button type="submit" variant={mode === "reject" ? "danger" : "primary"}>{mode === "reject" ? "Reject" : "Approve edited"}</Button>
@@ -89,9 +90,9 @@ function Approvals() {
     api.get<Draft[]>("/queue").then(setDrafts).catch((e: Error) => setError(e.message));
   }, []);
   useEffect(load, [load]);
-  if (!drafts) return <ErrorNote message={error} />;
+  if (!drafts) return error ? <ErrorNote message={error} /> : <PageSkeleton />;
   if (drafts.length === 0)
-    return <Card title="Waiting for you"><Empty>Nothing to approve. From Sprint 5, the morning analysis puts its proposals here.</Empty></Card>;
+    return <Card title="Waiting for you" icon="check" tone="ok"><Empty>Nothing to approve. From Sprint 5, the morning analysis puts its proposals here.</Empty></Card>;
   const groups = new Map<string, Draft[]>();
   for (const d of drafts) {
     const k = `${WINDOW[d.review_window]} · ${d.subject_name ?? "Company"}`;
@@ -109,10 +110,13 @@ function Approvals() {
   return (
     <div className="flex flex-col gap-4">
       <ErrorNote message={error} />
-      {lows.length ? <Button variant="plain" onClick={batch}>Approve all {lows.length} low-risk items</Button> : null}
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-sm text-muted"><b className="font-semibold text-ink">{drafts.length}</b> waiting for your decision</p>
+        {lows.length ? <Button variant="plain" className="ml-auto" onClick={batch}><span className="h-2 w-2 rounded-full bg-ok-fill" aria-hidden="true" />Approve all {lows.length} low-risk items</Button> : null}
+      </div>
       {[...groups.entries()].map(([k, ds]) => (
-        <Card key={k} title={k}>
-          <ul className="divide-y divide-line">{ds.map((d) => d.capability_key === "strategy.propose"
+        <Card key={k} title={k} icon="shield">
+          <ul className="divide-y divide-line/60">{ds.map((d) => d.capability_key === "strategy.propose"
             ? <StrategyCard key={d.id} d={d} onDone={load} />
             : <DraftCard key={d.id} d={d} onDone={load} />)}</ul>
         </Card>
@@ -154,18 +158,14 @@ function Followups() {
             <option value="">Who?</option>
             {people.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
           </select>
-          <input required minLength={3} maxLength={500} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Your question" className={field} />
+          <input aria-label="Your question" required minLength={3} maxLength={500} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Your question" className={field} />
           <p className="text-xs text-muted">Asked first in their next check-in, or at the top of today&apos;s if it is still open.</p>
           <Button type="submit">Add follow-up</Button>
         </form>
       </Card>
       <ErrorNote message={error} />
-      <div className="flex gap-2">
-        {(["open", "answered"] as const).map((k) => (
-          <button key={k} onClick={() => setShow(k)} className={`rounded-md px-3 py-1.5 text-sm ${show === k ? "bg-ink text-surface" : "border border-line"}`}>
-            {k === "open" ? "Waiting" : "Answered"}
-          </button>
-        ))}
+      <div>
+        <Tabs label="Follow-ups shown" value={show} onChange={setShow} items={[["open", "Waiting"], ["answered", "Answered"]]} />
       </div>
       <Card title={show === "open" ? "Waiting for an answer" : "Answered"}>
         {!rows ? null : rows.length === 0 ? <Empty>None.</Empty> : (
@@ -194,11 +194,9 @@ export default function QueuePage() {
   }, []);
   return (
     <>
-      <PageTitle sub="Nothing Imperium proposes reaches anyone until you approve it.">Queue</PageTitle>
-      <div className="mb-4 flex gap-2">
-        {([["approvals", "Approvals"], ["followups", "Follow-ups"]] as const).map(([k, label]) => (
-          <button key={k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-sm ${tab === k ? "bg-ink text-surface" : "border border-line"}`}>{label}</button>
-        ))}
+      <PageTitle eyebrow="Executive" sub="Nothing Imperium proposes reaches anyone until you approve it.">Verification Queue</PageTitle>
+      <div className="mb-4">
+        <Tabs label="Queue sections" value={tab} onChange={setTab} items={[["approvals", "Approvals"], ["followups", "Follow-ups"]]} />
       </div>
       {tab === "approvals" ? <Approvals /> : <Followups />}
     </>

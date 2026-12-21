@@ -238,15 +238,15 @@ function UnitForm({ initial, onDone }: { initial: Partial<Unit> & { gap_id?: str
         <select value={kind} onChange={(e) => setKind(e.target.value)} className={field} aria-label="Kind">
           {Object.entries(UNIT_KIND).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
-        <input name="title" required minLength={3} maxLength={200} defaultValue={initial.title ?? ""} placeholder="Title" className={field} />
-        <textarea name="body" required minLength={3} maxLength={8000} rows={4} defaultValue={initial.body ?? ""} placeholder={kind === "lesson" ? "The lesson in one or two sentences" : "What everyone should know"} className={field} />
+        <input aria-label="Title" name="title" required minLength={3} maxLength={200} defaultValue={initial.title ?? ""} placeholder="Title" className={field} />
+        <textarea aria-label="Text" name="body" required minLength={3} maxLength={8000} rows={4} defaultValue={initial.body ?? ""} placeholder={kind === "lesson" ? "The lesson in one or two sentences" : "What everyone should know"} className={field} />
         {kind === "lesson" ? (
           <>
-            <input name="what_happened" maxLength={4000} placeholder="What happened" className={field} />
-            <input name="do_next_time" maxLength={4000} placeholder="What we do next time" className={field} />
+            <input aria-label="What happened" name="what_happened" maxLength={4000} placeholder="What happened" className={field} />
+            <input aria-label="What we do next time" name="do_next_time" maxLength={4000} placeholder="What we do next time" className={field} />
           </>
         ) : null}
-        <input name="tags" defaultValue={(initial.tags ?? []).join(", ")} placeholder="Tags, comma separated" className={field} />
+        <input aria-label="Tags, comma separated" name="tags" defaultValue={(initial.tags ?? []).join(", ")} placeholder="Tags, comma separated" className={field} />
         <label className="flex items-center gap-2 text-sm text-muted">Review again on <input type="date" name="review_on" className={field} /></label>
         <p className="text-xs text-muted">Joy checks it, then Bimad approves it. Only approved knowledge is searched and used in answers.</p>
         <div className="flex gap-2"><Button type="submit">Save</Button><Button type="button" variant="plain" onClick={onDone}>Cancel</Button></div>

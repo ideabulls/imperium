@@ -59,7 +59,7 @@ export default function WeeklyReportPage() {
       <PageTitle sub="Prepared Friday 19:00 WAT for your Saturday review">Weekly Executive Report</PageTitle>
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
         <span className="text-muted">Week of</span>
-        <select value={p.week_start} onChange={(e) => setWeek(e.target.value)} className="rounded-md border border-line bg-surface px-3 py-2">
+        <select aria-label="Week" value={p.week_start} onChange={(e) => setWeek(e.target.value)} className="rounded-md border border-line bg-surface px-3 py-2">
           {[p.week_start, ...p.weeks.filter((w) => w !== p.week_start)].map((w) => <option key={w} value={w}>{fmtDay(w)}</option>)}
         </select>
       </div>
@@ -86,7 +86,7 @@ export default function WeeklyReportPage() {
             {r.sections.length ? <Sections sections={r.sections} /> : <Card title="Quiet week"><Empty>Nothing recorded this week.</Empty></Card>}
             {r.mode === "ai" && r.rules_sections.length ? (
               <div>
-                <button onClick={() => setShowRules((x) => !x)} className="text-sm text-brand underline">{showRules ? "Hide" : "Show"} the facts from the records</button>
+                <button onClick={() => setShowRules((x) => !x)} className="text-sm text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">{showRules ? "Hide" : "Show"} the facts from the records</button>
                 {showRules ? <div className="mt-3"><Sections sections={r.rules_sections} /></div> : null}
               </div>
             ) : null}

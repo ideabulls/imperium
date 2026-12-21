@@ -184,6 +184,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <MeContext.Provider value={me}>
       <div className="md:flex md:min-h-dvh">
         {/* Desktop and tablet sidebar */}
+        <a href="#main" className="sr-only z-[70] rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-brand-ink focus:not-sr-only focus:fixed focus:left-3 focus:top-8 focus:px-4 focus:py-2 focus:shadow-pop">
+          Skip to content
+        </a>
         <aside
           className={`bg-executive sticky z-40 hidden ${isProduction ? "top-0 h-dvh" : "top-6 h-[calc(100dvh-24px)]"} border-r border-white/5 shrink-0 flex-col text-white transition-[width] duration-200 ease-out md:flex ${
             compact ? "w-[76px]" : "w-64"
@@ -349,7 +352,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           </header>
 
-          <main key={path} className={`mx-auto w-full ${WIDE.some((w) => isActive(path, w)) ? "max-w-6xl" : "max-w-4xl"} animate-enter px-4 pb-28 pt-5 md:px-8 md:pb-10 md:pt-8`}>
+          <main id="main" tabIndex={-1} key={path} className={`outline-none mx-auto w-full ${WIDE.some((w) => isActive(path, w)) ? "max-w-6xl" : "max-w-4xl"} animate-enter px-4 pb-28 pt-5 md:px-8 md:pb-10 md:pt-8`}>
             {away && !founder ? (
               <p className="mb-5 flex items-start gap-2.5 rounded-xl border border-warn/25 bg-warn/10 px-4 py-3 text-sm text-ink">
                 <Icon name="calendar" size={18} className="mt-0.5 text-warn" />

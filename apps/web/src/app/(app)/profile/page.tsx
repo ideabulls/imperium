@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
 import { Button, ErrorNote, fieldClass } from "@/components/form";
-import { Card, Empty, PageTitle } from "@/components/ui";
+import { Card, Loading, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { DAYS, hhmm, LEVEL, type Profile, type ProfileFields, type Skill } from "@/lib/profile";
 
@@ -127,14 +127,14 @@ function Editor({ p, people, onSaved, onCancel }: { p: Profile; people: Person[]
         <legend className="mb-1 font-medium">Skills</legend>
         {v.skills.map((s, i) => (
           <div key={i} className="flex gap-2">
-            <input value={s.name} maxLength={80} onChange={(e) => set("skills", v.skills.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} className={`${field} flex-1`} />
-            <select value={s.level} onChange={(e) => set("skills", v.skills.map((x, j) => (j === i ? { ...x, level: e.target.value as Skill["level"] } : x)))} className={field}>
+            <input aria-label="Skill" value={s.name} maxLength={80} onChange={(e) => set("skills", v.skills.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} className={`${field} flex-1`} />
+            <select aria-label="Skill level" value={s.level} onChange={(e) => set("skills", v.skills.map((x, j) => (j === i ? { ...x, level: e.target.value as Skill["level"] } : x)))} className={field}>
               {Object.entries(LEVEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
             <button type="button" className="text-xs text-risk underline" onClick={() => set("skills", v.skills.filter((_, j) => j !== i))}>Remove</button>
           </div>
         ))}
-        <button type="button" className="self-start text-xs text-brand underline" onClick={() => set("skills", [...v.skills, { name: "", level: "working" }])}>Add a skill</button>
+        <button type="button" className="self-start text-xs text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand" onClick={() => set("skills", [...v.skills, { name: "", level: "working" }])}>Add a skill</button>
       </fieldset>
       {text("experience", "Experience", 3)}
       <label className="flex flex-col gap-1 text-sm font-medium">
@@ -164,9 +164,9 @@ function Editor({ p, people, onSaved, onCancel }: { p: Profile; people: Person[]
           ))}
         </div>
         <div className="flex items-center gap-2">
-          <input type="time" value={v.start_time} onChange={(e) => set("start_time", e.target.value)} className={field} />
+          <input type="time" aria-label="Start time" value={v.start_time} onChange={(e) => set("start_time", e.target.value)} className={field} />
           to
-          <input type="time" value={v.end_time} onChange={(e) => set("end_time", e.target.value)} className={field} />
+          <input type="time" aria-label="End time" value={v.end_time} onChange={(e) => set("end_time", e.target.value)} className={field} />
         </div>
         <p className="text-xs text-muted">Company holidays and Saturdays/Sundays off still apply company-wide.</p>
       </fieldset>
@@ -243,7 +243,7 @@ export default function ProfilePage() {
       <div className="flex flex-col gap-4">
         <ErrorNote message={error} />
         {saved ? <p className="text-sm text-ok">Profile saved.</p> : null}
-        {!p ? <Empty>Loading…</Empty> : (
+        {!p ? <Loading /> : (
           <Card title={p.full_name}>
             {editing ? (
               <Editor p={p} people={people} onCancel={() => setEditing(false)}
@@ -254,9 +254,9 @@ export default function ProfilePage() {
                 <p className="mt-2 text-xs text-muted">Last changed {new Date(p.updated_at).toLocaleString("en-GB", { timeZone: "Africa/Lagos" })} WAT</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   {founder ? <Button onClick={() => { setSaved(false); setEditing(true); }}>Edit profile</Button> : null}
-                  {founder ? <Link href="/people" className="self-center text-sm text-brand underline">Back to People</Link> : null}
+                  {founder ? <Link href="/people" className="self-center text-sm text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">Back to People</Link> : null}
                   {!founder ? <Link href="/context?kind=profile_update" className="rounded-md bg-brand px-3 py-2 text-sm font-medium text-brand-ink">Suggest a correction</Link> : null}
-                  {founder && !own ? <Link href="/context?kind=profile_update" className="self-center text-sm text-brand underline">Profile corrections</Link> : null}
+                  {founder && !own ? <Link href="/context?kind=profile_update" className="self-center text-sm text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">Profile corrections</Link> : null}
                 </div>
               </>
             )}

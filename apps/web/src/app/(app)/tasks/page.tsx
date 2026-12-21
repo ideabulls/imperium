@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
 import { ErrorNote } from "@/components/form";
 import { TaskRow } from "@/components/task-row";
-import { Card, Empty, PageTitle, Tabs } from "@/components/ui";
+import { Card, Empty, PageTitle, Tabs, Loading } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { Task } from "@/lib/tasks";
 
@@ -67,7 +67,7 @@ function Board({ readOnly }: { readOnly: boolean }) {
     api.get<Column[]>("/tasks/board").then(setCols).catch((e: Error) => setError(e.message));
   }, []);
   if (error) return <ErrorNote message={error} />;
-  if (!cols) return <Empty>Loading…</Empty>;
+  if (!cols) return <Loading />;
   if (cols.length === 0) return <Empty>No staff accounts yet. Add them under People.</Empty>;
   const maxLoad = Math.max(12, ...cols.map((c) => c.load));
   return (
@@ -111,7 +111,7 @@ function LedgerView() {
     api.get<Ledger[]>("/tasks/ledger?days=30").then(setRows).catch((e: Error) => setError(e.message));
   }, []);
   if (error) return <ErrorNote message={error} />;
-  if (!rows) return <Empty>Loading…</Empty>;
+  if (!rows) return <Loading />;
   const cell = "px-2 py-2 text-right tabular-nums";
   return (
     <Card title="Accountability, last 30 days">
