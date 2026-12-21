@@ -20,6 +20,8 @@ const UNIT_KIND: Record<string, string> = { fact: "Fact", procedure: "How we do 
 const Q_STATUS: Record<string, string> = { pending: "Waiting for Bimad to check the answer", answered: "Answered", no_answer: "Not known yet: sent to Joy as a knowledge gap", rejected: "Not answered" };
 const HIT: Record<string, string> = { knowledge: "Knowledge", answer: "Approved answer", decision: "Decision" };
 const HIT_ICON: Record<string, IconName> = { knowledge: "brain", answer: "check", decision: "flag", area: "layers" };
+const beingWritten = (x: Question) => x.status === "pending" && !x.mode;
+const stalled = (x: Question) => beingWritten(x) && Date.now() - new Date(x.created_at).getTime() > 10 * 60_000;
 const Q_TONE: Record<string, BadgeTone> = { pending: "warn", answered: "ok", no_answer: "neutral", rejected: "risk" };
 const UNIT_ICON: Record<string, IconName> = { fact: "context", procedure: "clipboard", policy: "shield", lesson: "notebook", contact: "people", faq: "brain" };
 const UNIT_STATUS: Record<string, [string, BadgeTone]> = { draft: ["Draft", "neutral"], submitted: ["With Bimad", "warn"], approved: ["Approved", "ok"], rejected: ["Not approved", "risk"] };
@@ -71,6 +73,13 @@ function Ask() {
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => { api.get<Question[]>("/ask/mine").then(setRows).catch((e: Error) => setError(e.message)); }, []);
   useEffect(load, [load]);
+  // The answer is written after the question is saved, so look again until it is there.
+  const writing = rows?.some((x) => beingWritten(x) && !stalled(x)) ?? false;
+  useEffect(() => {
+    if (!writing) return;
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, [writing, load]);
   return (
     <div className="flex flex-col gap-4">
       <section className="bg-executive relative overflow-hidden rounded-2xl p-5 text-white shadow-lift md:p-6">
@@ -102,7 +111,9 @@ function Ask() {
             {rows.map((x) => (
               <li key={x.id} className={`rounded-xl border p-3.5 text-sm ${x.mode === "ai" && x.answer ? "ai-edge border-ai/25" : "border-line/70"}`}>
                 <div className="mb-1 flex flex-wrap items-center gap-2">
-                  <Badge tone={Q_TONE[x.status] ?? "neutral"}>{Q_STATUS[x.status] ?? x.status}</Badge>
+                  {beingWritten(x)
+                    ? <Badge tone={stalled(x) ? "risk" : "neutral"}>{stalled(x) ? "Not finished: please ask again" : "Imperium is writing the answer"}</Badge>
+                    : <Badge tone={Q_TONE[x.status] ?? "neutral"}>{Q_STATUS[x.status] ?? x.status}</Badge>}
                   {x.mode === "ai" ? <AiTag status={x.status === "pending" ? "draft, not yet checked" : x.status === "answered" ? "checked by Bimad" : undefined} /> : null}
                   {x.mode === "library" ? <Badge tone="brand" dot={false}>From company knowledge</Badge> : null}
                   {x.mode === "search" ? <Badge tone="neutral" dot={false}>Search results</Badge> : null}
