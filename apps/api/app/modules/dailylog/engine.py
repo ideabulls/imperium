@@ -193,7 +193,12 @@ async def week_facts(conn: asyncpg.Connection, start: date, end: date) -> list[d
 
 
 async def create_suggested_task(
-    conn: asyncpg.Connection, owner_id: UUID, title: str, by: UUID, due_on: Any = None
+    conn: asyncpg.Connection,
+    owner_id: UUID,
+    title: str,
+    by: UUID,
+    due_on: Any = None,
+    draft_id: UUID | None = None,
 ) -> tuple[UUID, int]:
     """An approved task proposal from a Daily Log: assigned straight to the
     person, with the usual acknowledgement clock."""
@@ -209,15 +214,16 @@ async def create_suggested_task(
         title = f"{title} (from Daily Log)"
     r = await conn.fetchrow(
         """insert into work.tasks (title, description, owner_id, priority, due_on, original_due_on,
-               state, assigned_at, ack_due_at, created_by, source)
+               state, assigned_at, ack_due_at, created_by, source, source_draft_id)
            values ($1, 'Suggested by Imperium from a Daily Log, approved by Bimad', $2, 'normal',
-                   $3, $3, 'assigned', now(), $4, $5, 'ai')
+                   $3, $3, 'assigned', now(), $4, $5, 'ai', $6)
            returning id, number""",
         title[:200],
         owner_id,
         due,
         ack_due,
         by,
+        draft_id,
     )
     await conn.execute(
         """insert into work.task_events (task_id, actor_id, kind, to_state, note)

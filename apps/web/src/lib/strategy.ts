@@ -35,7 +35,8 @@ export type ProposalTask = { title: string; owner_id: string; due_on: string; de
 export type Metric = { title: string; unit: string | null; baseline: number; target: number };
 export type Challenge = { assumption: string; evidence: string; alternative: string };
 export type Risk = { risk: string; mitigation: string };
-export type Evidence = { type: string; id: string | null; label: string };
+// `record` is missing on evidence saved before 21 December 2026.
+export type Evidence = { type: string; record?: string | null; id: string | null; label: string };
 
 export type Proposal = {
   title: string;
@@ -93,7 +94,13 @@ export type Initiative = {
   assumptions: string[];
   challenges: Challenge[];
   evidence: Evidence[];
+  actual_benefit_amount: string | null;
+  actual_benefit_currency: string | null;
+  actual_benefit_evidence: string | null;
+  imperium_share: string | null;
 };
+
+export const SHARE: [string, string][] = [["none", "None of it"], ["partly", "Part of it"], ["mainly", "Most of it"]];
 
 export type InitiativeDetail = Initiative & { tasks: InitiativeTask[]; metrics: InitiativeMetric[] };
 

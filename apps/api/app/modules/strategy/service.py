@@ -152,9 +152,9 @@ async def apply_strategy(
         r = await conn.fetchrow(
             """insert into work.tasks (title, description, definition_of_done, owner_id,
                    effort_size, due_on, original_due_on, state, assigned_at, ack_due_at,
-                   created_by, source, objective_id, initiative_id)
+                   created_by, source, objective_id, initiative_id, source_draft_id)
                values ($1, $2, $3, $4, $5::work.effort_size, $6, $6, 'assigned', now(), $7, $8,
-                       'ai', $9, $10)
+                       'ai', $9, $10, $11)
                returning id, number""",
             t.title.strip(),
             f"Part of strategy S-{number}: {p.title}",
@@ -166,6 +166,7 @@ async def apply_strategy(
             by,
             objective_id,
             iid,
+            draft_id,
         )
         await conn.execute(
             """insert into work.task_events (task_id, actor_id, kind, to_state, note)

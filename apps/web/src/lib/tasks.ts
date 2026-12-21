@@ -45,7 +45,8 @@ export type TaskEvent = {
   created_at: string;
 };
 
-export type TaskDetail = Task & { events: TaskEvent[] };
+// The last two are filled for Bimad only.
+export type TaskDetail = Task & { events: TaskEvent[]; from_recommendation: boolean; helped: "yes" | "no" | "too_early" | null };
 
 export const STATE_LABEL: Record<string, string> = {
   suggested: "Suggested",

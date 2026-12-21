@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { CorrectionFields, NO_CORRECTION, type Correction } from "@/components/correction-fields";
 import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { StrategyCard } from "@/components/strategy-card";
 import { AiTag, Badge, Card, Empty, PageSkeleton, PageTitle, Tabs, type BadgeTone } from "@/components/ui";
@@ -34,6 +35,8 @@ function mainText(d: Draft) {
 function DraftCard({ d, onDone }: { d: Draft; onDone: () => void }) {
   const [mode, setMode] = useState<"view" | "edit" | "reject">("view");
   const [text, setText] = useState(mainText(d));
+  const [why, setWhy] = useState("");
+  const [fix, setFix] = useState<Correction>(NO_CORRECTION);
   const [error, setError] = useState<string | null>(null);
   const key = d.capability_key === "ask.answer" ? "answer" : "text" in d.body ? "text" : "question" in d.body ? "question" : "answer" in d.body ? "answer" : null;
   async function decide(decision: "approve" | "reject", extra: Record<string, unknown> = {}) {
@@ -68,14 +71,18 @@ function DraftCard({ d, onDone }: { d: Draft; onDone: () => void }) {
       ) : (
         <form className="mt-2 flex flex-col gap-2" onSubmit={(e) => {
           e.preventDefault();
-          if (mode === "edit" && key) void decide("approve", { edited_body: { ...d.body, [key]: text } });
-          else void decide("reject", { reason: text });
+          if (mode === "edit" && key) void decide("approve", { edited_body: { ...d.body, [key]: text }, reason: why || null, ...fix });
+          else void decide("reject", { reason: text, ...fix });
         }}>
           <textarea rows={3} required value={text} onChange={(e) => setText(e.target.value)} className={field} aria-label={mode === "reject" ? "Reason for rejecting" : "Edited text"}
-            placeholder={mode === "reject" ? "Why is it rejected? (helps Imperium learn)" : undefined} />
+            placeholder={mode === "reject" ? "Why is it rejected?" : undefined} />
+          {mode === "reject" || text !== mainText(d) ? <CorrectionFields value={fix} onChange={setFix} /> : null}
+          {mode === "edit" && text !== mainText(d) ? (
+            <input value={why} onChange={(e) => setWhy(e.target.value)} maxLength={1000} className={field} aria-label="Why did you change it?" placeholder="Why did you change it? (optional)" />
+          ) : null}
           <div className="flex gap-2">
             <Button type="submit" variant={mode === "reject" ? "danger" : "primary"}>{mode === "reject" ? "Reject" : "Approve edited"}</Button>
-            <Button type="button" variant="plain" onClick={() => { setMode("view"); setText(mainText(d)); }}>Back</Button>
+            <Button type="button" variant="plain" onClick={() => { setMode("view"); setText(mainText(d)); setWhy(""); setFix(NO_CORRECTION); }}>Back</Button>
           </div>
         </form>
       )}

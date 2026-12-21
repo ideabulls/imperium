@@ -239,9 +239,7 @@ async def edit_unit(uid: UUID, body: UnitPatch, user: SignedIn, request: Request
     if not changes:
         raise ApiError(422, "invalid", "Nothing to change")
     async with db.transaction() as conn:
-        cur = await conn.fetchrow(
-            "select status, proposed_by from knowledge.units where id = $1 for update", uid
-        )
+        cur = await conn.fetchrow("select * from knowledge.units where id = $1 for update", uid)
         if cur is None:
             raise ApiError(404, "not_found", "No such knowledge item")
         if not can_curate(user) and not (
@@ -262,6 +260,7 @@ async def edit_unit(uid: UUID, body: UnitPatch, user: SignedIn, request: Request
             "knowledge.edited",
             "knowledge_unit",
             uid,
+            before={k: str(cur[k]) for k in changes},
             after={k: str(v) for k, v in changes.items()},
         )
         return await _one(conn, uid)

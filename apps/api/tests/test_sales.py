@@ -279,7 +279,11 @@ def test_rejection_and_do_not_contact(api: TestClient, monkeypatch: pytest.Monke
     r = api.post(
         f"/api/v1/queue/{d['id']}/decide",
         headers=h(f),
-        json={"decision": "reject", "reason": "Existing customer"},
+        json={
+            "decision": "reject",
+            "reason": "Existing customer",
+            "mistake_type": "wrong_fact",
+        },
     )
     assert r.status_code == 200
     c = api.get(f"/api/v1/sales/companies/{cid}", headers=h(f)).json()
