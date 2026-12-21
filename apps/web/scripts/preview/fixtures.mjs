@@ -110,6 +110,38 @@ function radarHeadline() { return "Two client deliveries are at risk this week; 
 
 const slot = { day: today, needed: true, reason: null, editable: true, log: null, files: [] };
 
+
+const blankTask = {
+  description: null, definition_of_done: null, hat_id: "h1", owner_id: "u-queen", owner_name: "Queen Okafor", effort_size: "medium", source: "founder",
+  objective_id: null, objective_title: null, initiative_id: null, initiative_number: null, meeting_id: null, original_due_on: null, slip_count: 0,
+  overdue: false, assigned_at: iso(9, 0), ack_due_at: null, ack_overdue: false, acknowledged_at: iso(9, 30), blocked_reason: null,
+  blocked_by_user_id: null, blocked_by_name: null, pushback_reason: null, done_at: null, proof: null, verified_at: null, closed_reason: null,
+};
+const myTasks = [
+  { ...blankTask, id: "t1", number: 41, title: "Send Wuse invoice reminder to Kano Logistics", hat_name: "Finance", state: "in_progress", priority: "high", due_on: today, overdue: false },
+  { ...blankTask, id: "t2", number: 38, title: "Renew immigration permit for site engineer", hat_name: "Gov relations", state: "blocked", priority: "urgent", due_on: "2026-12-18", original_due_on: "2026-12-16", slip_count: 1, overdue: true, blocked_reason: "Waiting for passport scan" },
+  { ...blankTask, id: "t3", number: 47, title: "Book auditor walkthrough for Q4 close", hat_name: "Finance", state: "assigned", priority: "normal", due_on: "2026-12-23", acknowledged_at: null, ack_due_at: iso(13, 0), initiative_id: "i1", initiative_number: 3 },
+  { ...blankTask, id: "t4", number: 50, title: "Confirm vendor delivery window for Lekki site", hat_name: "Coordination", state: "acknowledged", priority: "low", due_on: "2026-12-24" },
+];
+const meetings = [
+  { id: "m1", title: "Weekly ops review", held_on: "2026-12-19", kind: "internal", counterpart: null, attendees: ["Queen Okafor", "Abdul Bello"], summary: "Invoices and site deliveries.", created_by_name: "Bimad Founder", decisions: [], actions: [
+    { task_id: "t1", number: 41, title: "Send Wuse invoice reminder", owner_name: "Queen Okafor", state: "in_progress", due_on: today },
+    { task_id: "t9", number: 44, title: "Share site photos", owner_name: "Abdul Bello", state: "assigned", due_on: "2026-12-22" } ] },
+  { id: "m2", title: "Kano Logistics account call", held_on: "2026-12-17", kind: "client", counterpart: "Kano Logistics", attendees: ["Queen Okafor"], summary: "Payment timing agreed.", created_by_name: "Queen Okafor", decisions: [], actions: [] },
+];
+const sheetItems = [
+  { id: "si1", kind: "focus", text: "Close the Wuse invoice before 15:00; call Kano Logistics finance if no reply.", task_id: null, task_number: null, initiative_number: null, source: "ai", added_after_release: false },
+  { id: "si2", kind: "task", text: "Renew immigration permit for site engineer", task_id: "t2", task_number: 38, initiative_number: null, source: "ai", added_after_release: false },
+  { id: "si3", kind: "guidance", text: "Copy Bimad on any message to the auditors this week.", task_id: null, task_number: null, initiative_number: 3, source: "founder", added_after_release: true },
+];
+const posts = [
+  { id: "p1", kind: "experience", title: "Customs desk now wants originals, not scans", body: "At Apapa today the customs desk refused scanned invoices. They want stamped originals from this week. Plan an extra day for clearance.", tags: ["logistics", "customs"],
+    author_id: "u-queen", author_name: "Queen Okafor", status: "open", visibility: "everyone", unit_count: 0, created_at: iso(10, 5),
+    comments: [{ id: "c1", author_name: "Abdul Bello", body: "Same at Tin Can last month.", created_at: iso(10, 40) }], files: [] },
+  { id: "p2", kind: "happening", title: "Kano Logistics finance contact changed", body: "Mrs Adeyemi has moved to procurement; invoices now go to Mr Sule.", tags: ["clients"],
+    author_id: "u-abdul", author_name: "Abdul Bello", status: "open", visibility: "everyone", unit_count: 1, created_at: iso(9, 15), comments: [], files: [] },
+];
+
 export function fixturesFor(who) {
   const common = {
     "/auth/me": who === "founder" ? founder : staff,
@@ -123,7 +155,8 @@ export function fixturesFor(who) {
   return {
     ...common,
     "/checkins/today": checkin,
-    "/instructions/today": { day: today, sheet: { id: "s1", day: today, status: "released", released_at: iso(11, 30), read_at: null, items: [] } },
+    "/instructions/today": { day: today, sheet: { id: "s1", day: today, status: "released", released_at: iso(11, 30), read_at: null, items: sheetItems } },
+    "/tasks": myTasks, "/meetings": meetings, "/hub": posts, "/daily-log/mine": [],
     "/daily-log/today": { today: slot, previous: null, opens: "15:00", due: "18:00", tasks: [] },
   };
 }

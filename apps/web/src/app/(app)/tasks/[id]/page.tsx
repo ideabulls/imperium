@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
-import { Button, ErrorNote } from "@/components/form";
+import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { TaskForm } from "@/components/task-form";
 import { Card, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -13,7 +13,7 @@ import { EVENT_LABEL, fmtDay, fmtTime, STATE_LABEL, STATE_TONE, type TaskDetail 
 type Person = { id: string; full_name: string };
 type Pending = { action: string; label: string; field: "note" | "proof"; prompt: string; danger?: boolean };
 
-const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
+const field = fieldClass;
 
 export default function TaskPage() {
   const { id } = useParams<{ id: string }>();

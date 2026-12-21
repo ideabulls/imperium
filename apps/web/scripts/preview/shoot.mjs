@@ -66,6 +66,17 @@ const STAGES = {
     { name: "08-brief-phone-light-full", who: "founder", path: "/brief", size: "phone", theme: "light", full: true },
     { name: "09-radar-tablet-light", who: "founder", path: "/radar", size: "tablet", theme: "light" },
   ],
+  3: [
+    { name: "01-today-phone-light-full", who: "staff", path: "/today", size: "phone", theme: "light", full: true },
+    { name: "02-today-phone-dark", who: "staff", path: "/today", size: "phone", theme: "dark" },
+    { name: "03-today-desktop-light-full", who: "staff", path: "/today", size: "desktop", theme: "light", full: true, prefs: { "imperium.nav.compact": "0" } },
+    { name: "04-today-desktop-dark", who: "staff", path: "/today", size: "desktop", theme: "dark", prefs: { "imperium.nav.compact": "0" } },
+    { name: "05-tasks-desktop-light", who: "staff", path: "/tasks", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "0" } },
+    { name: "06-tasks-phone-dark", who: "staff", path: "/tasks", size: "phone", theme: "dark" },
+    { name: "07-instructions-phone-light", who: "staff", path: "/instructions", size: "phone", theme: "light", full: true },
+    { name: "08-context-desktop-dark", who: "staff", path: "/context", size: "desktop", theme: "dark", prefs: { "imperium.nav.compact": "0" } },
+    { name: "09-dailylog-desktop-light", who: "staff", path: "/logs", size: "desktop", theme: "light", full: true, prefs: { "imperium.nav.compact": "0" } },
+  ],
 };
 const SHOTS = STAGES[process.env.STAGE ?? "2"];
 

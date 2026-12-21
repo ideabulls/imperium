@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
-import { Button, ErrorNote } from "@/components/form";
+import { Button, ErrorNote, fieldClass } from "@/components/form";
+import { Icon } from "@/components/icons";
 import { Card, Empty, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmtDay, fmtTime } from "@/lib/tasks";
@@ -15,7 +16,7 @@ type Board = { day: string; released: boolean; rows: Row[] };
 
 const KIND: Record<string, string> = { focus: "Focus", task: "Task", guidance: "Guidance", question: "Question" };
 const CHECKIN: Record<string, string> = { submitted: "Checked in", open: "Not checked in", missed: "Missed check-in", none: "No check-in" };
-const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
+const field = fieldClass;
 
 function Composer({ row, day, onChange }: { row: Row; day: string; onChange: () => void }) {
   const [kind, setKind] = useState("focus");
@@ -138,23 +139,26 @@ function MyInstructions() {
       <PageTitle sub="Released by 11:30 WAT after Bimad's review">Daily Instructions</PageTitle>
       <ErrorNote message={error} />
       {sheet === undefined ? null : !sheet ? (
-        <Card title="Today"><Empty>Not released yet. Carry on with your open tasks and weekly commitments.</Empty></Card>
+        <Card title="Today" icon="clipboard"><Empty>Not released yet. Carry on with your open tasks and weekly commitments.</Empty></Card>
       ) : (
-        <Card title={`Today · released ${fmtTime(sheet.released_at)}`}>
-          <ol className="mb-4 flex flex-col gap-3">
-            {sheet.items.map((i) => (
-              <li key={i.id} className="text-sm">
-                <span className="block text-xs font-medium uppercase tracking-wide text-muted">
-                  {KIND[i.kind]}{i.task_number ? ` · task #${i.task_number}` : ""}{i.initiative_number ? ` · S-${i.initiative_number}` : ""}{i.added_after_release ? " · added later" : ""}
+        <Card title={`Today · released ${fmtTime(sheet.released_at)}`} icon="clipboard" tone={sheet.read_at ? "ok" : "brand"}>
+          <ol className="mb-4 flex flex-col gap-2.5">
+            {sheet.items.map((i, n) => (
+              <li key={i.id} className="flex gap-3 rounded-xl border border-line/70 bg-raised/40 p-3 text-sm">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-xs font-bold text-brand">{n + 1}</span>
+                <span className="min-w-0">
+                  <span className="mb-0.5 block text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">
+                    {KIND[i.kind]}{i.task_number ? ` · task #${i.task_number}` : ""}{i.initiative_number ? ` · S-${i.initiative_number}` : ""}{i.added_after_release ? " · added later" : ""}
+                  </span>
+                  {i.task_id ? <a className="font-medium text-ink hover:underline" href={`/tasks/${i.task_id}`}>{i.text}</a> : <span className="text-ink">{i.text}</span>}
                 </span>
-                {i.task_id ? <a className="underline" href={`/tasks/${i.task_id}`}>{i.text}</a> : i.text}
               </li>
             ))}
           </ol>
           {sheet.read_at ? (
-            <p className="text-sm text-ok">You confirmed reading at {fmtTime(sheet.read_at)}.</p>
+            <p className="flex items-center gap-2 text-sm font-medium text-ok"><Icon name="check" size={16} strokeWidth={2.5} />You confirmed reading at {fmtTime(sheet.read_at)}.</p>
           ) : (
-            <Button className="w-full" onClick={confirm}>I have read these</Button>
+            <Button className="h-12 w-full text-[15px]" onClick={confirm}><Icon name="check" size={18} strokeWidth={2.25} />I have read these</Button>
           )}
         </Card>
       )}

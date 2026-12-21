@@ -5,6 +5,10 @@ import { Icon, ImperiumMark } from "./icons";
 export const inputClass =
   "min-h-11 rounded-lg border border-line bg-surface px-3 py-2 text-ink shadow-[inset_0_1px_2px_rgb(16_27_53/0.04)] transition-colors placeholder:text-muted hover:border-muted/50 focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/15 disabled:opacity-60";
 
+// Compact field for inline forms and filters.
+export const fieldClass =
+  "rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink shadow-[inset_0_1px_2px_rgb(16_27_53/0.04)] transition-colors hover:border-muted/50 focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/15 disabled:opacity-60";
+
 export function Field(props: React.InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
   const { label, hint, id, ...rest } = props;
   return (
