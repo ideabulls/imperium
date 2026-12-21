@@ -27,7 +27,7 @@ async def scorecard(
 ) -> dict[str, Any]:
     working = await conn.fetchval(
         """select count(*) from generate_series($1::date, $2::date, '1 day') d
-            where core.is_working_day(d::date, $3)""",
+            where core.works_on($3, d::date)""",
         start,
         end,
         user_id,

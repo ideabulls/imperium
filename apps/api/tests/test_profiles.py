@@ -2,6 +2,7 @@
 primary/secondary, and staff corrections go through Company Context for
 Bimad's approval."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.test_auth_users import founder_session, h
@@ -180,3 +181,82 @@ def test_profile_corrections(api: TestClient) -> None:
         ).status_code
         == 422
     )
+
+
+def test_primary_areas_asked_more_often() -> None:
+    from datetime import date, timedelta
+
+    from app.modules.checkins.engine import rotate
+
+    per_hat = [
+        [{"h": "primary", "n": i} for i in range(3)],
+        [{"h": "secondary", "n": i} for i in range(3)],
+    ]
+    counts = {"primary": 0, "secondary": 0}
+    d = date(2027, 1, 4)
+    for _ in range(20):  # four working weeks
+        if d.weekday() < 5:
+            picked = rotate(per_hat, 2, d, [True, False])
+            assert len(picked) == 2 and len({id(q) for q in picked}) == 2
+            for q in picked:
+                counts[q["h"]] += 1
+        d += timedelta(days=1)
+    assert counts["primary"] >= 1.5 * counts["secondary"] > 0, counts
+    # All areas of one weight: the rotation is unchanged.
+    d = date(2027, 1, 4)
+    assert rotate(per_hat, 2, d, [True, True]) == rotate(per_hat, 2, d)
+
+
+def test_schedule_capacity_and_area_gaps(
+    api: TestClient, database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.test_checkins import at
+    from tests.test_escalations import run_eval
+
+    at(monkeypatch, "2027-01-08T08:15:00")  # Friday
+    f = founder_session(api)["access_token"]
+    queen, qt = staff(api, f, "Queen", is_coordinator=True)
+    abdul, at_ = staff(api, f, "Abdul")
+    hats = {x["key"]: x["id"] for x in api.get("/api/v1/hats", headers=h(f)).json()}
+    for key in ("coordination", "sales"):
+        api.put(f"/api/v1/hats/{hats[key]}/assignment", headers=h(f), json={"owner_id": abdul})
+
+    # Abdul works Monday to Thursday: no check-in on Friday.
+    full = _full(queen)
+    api.put(
+        f"/api/v1/users/{abdul}/profile",
+        headers=h(f),
+        json={**full, "may_direct": [], "working_days": [1, 2, 3, 4], "capacity_points": 4},
+    )
+    assert api.get("/api/v1/checkins/today", headers=h(at_)).json()["status"] == "none"
+    at(monkeypatch, "2027-01-07T08:15:00")  # Thursday
+    assert api.get("/api/v1/checkins/today", headers=h(at_)).json()["status"] == "open"
+
+    # Board shows load against weekly capacity.
+    for title in ("Quote A", "Quote B"):
+        api.post(
+            "/api/v1/tasks",
+            headers=h(f),
+            json={"title": title, "owner_id": abdul, "effort_size": "medium"},
+        )
+    board = {c["owner_name"]: c for c in api.get("/api/v1/tasks/board", headers=h(f)).json()}
+    assert board["Abdul"]["load"] == 6 and board["Abdul"]["capacity"] == 4
+    assert board["Queen"]["capacity"] == 20
+
+    # Never-assigned areas raise nothing; an area whose owner leaves alerts Bimad.
+    assert run_eval(database, "2027-01-07")["opened"] == 0
+    api.post(f"/api/v1/users/{abdul}/deactivate", headers=h(f))
+    run_eval(database, "2027-01-07")
+    esc = [
+        e
+        for e in api.get("/api/v1/escalations", headers=h(f)).json()
+        if e["rule_key"] == "area_unowned"
+    ]
+    assert len(esc) == 2 and {e["level"] for e in esc} == {2}
+    fn = [n["title"] for n in api.get("/api/v1/notifications", headers=h(f)).json()["items"]]
+    assert any("Area without an active owner" in t for t in fn)
+    # Reassigning clears it at the next run.
+    api.put(
+        f"/api/v1/hats/{hats['coordination']}/assignment", headers=h(f), json={"owner_id": queen}
+    )
+    assert run_eval(database, "2027-01-07")["resolved"] == 1

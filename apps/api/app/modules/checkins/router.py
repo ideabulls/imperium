@@ -35,7 +35,7 @@ class Pulse(BaseModel):
 class Today(BaseModel):
     day: date
     status: str  # open, submitted, missed, none
-    reason: str | None = None  # why there is no check-in: weekend, holiday, leave, founder
+    reason: str | None = None  # why there is no check-in: weekend, holiday, leave, day_off, founder
     late: bool = False
     deadline: str = "10:30"
     submitted_at: datetime | None = None
@@ -75,6 +75,10 @@ async def _today(user_id: UUID, is_founder: bool) -> Today:
                 reason = "weekend"
             elif await conn.fetchval("select 1 from core.holidays where day = $1", day):
                 reason = "holiday"
+            elif await conn.fetchval(
+                "select core.is_working_day($2, $1) and not core.works_on($1, $2)", user_id, day
+            ):
+                reason = "day_off"
             else:
                 reason = "leave"
             return Today(day=day, status="none", reason=reason, founder_away_until=away)

@@ -114,7 +114,7 @@ async def _with_files(conn: asyncpg.Connection, logs: list[Log]) -> list[Log]:
 
 
 async def _slot(conn: asyncpg.Connection, user_id: UUID, day: date, now: datetime) -> Slot:
-    working = await conn.fetchval("select core.is_working_day($1, $2)", day, user_id)
+    working = await conn.fetchval("select core.works_on($2, $1)", day, user_id)
     if not working:
         return Slot(day=day, needed=False, reason="Not a working day for you.")
     ok, why = await can_write(conn, user_id, day, now)
@@ -266,7 +266,7 @@ async def overview(_: Founder, day: date | None = None) -> list[OverviewRow]:
     start = d - timedelta(days=d.weekday())
     async with db.connection() as conn:
         rows = await conn.fetch(
-            """select u.id as user_id, u.full_name, core.is_working_day($1, u.id) as working,
+            """select u.id as user_id, u.full_name, core.works_on(u.id, $1) as working,
                       l.id as log_id, l.status::text as status,
                       l.blocker_status::text as blocker_status,
                       (select count(*) from work.daily_logs w where w.user_id = u.id

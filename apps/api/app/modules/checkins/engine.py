@@ -3,7 +3,9 @@
 Rules only, no AI (design section G): follow-ups first (from Sprint 3), then
 core questions rotated across the person's responsibility areas, then the
 day's weekly-rhythm questions, up to 8; plus 2 standing questions. Areas whose
-owner is away are asked of the backup.
+owner is away are asked of the backup. When a person has both primary and
+secondary areas, primary areas come up about twice as often. Nobody gets a
+check-in on a day off their own working schedule (employee profile).
 """
 
 from datetime import date
@@ -23,21 +25,50 @@ def core_slots(hat_count: int) -> int:
     return 2 if hat_count <= 3 else 3
 
 
-def rotate(per_hat: list[list[dict[str, Any]]], slots: int, day: date) -> list[dict[str, Any]]:
-    """Interleave areas (round robin), then take a window that moves each
-    working day, so every area comes up at least once a week."""
-    pairs: list[dict[str, Any]] = []
+def _interleave(per_hat: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
     depth = max((len(q) for q in per_hat), default=0)
     for i in range(depth):
         for qs in per_hat:
             if i < len(qs):
-                pairs.append(qs[i])
+                out.append(qs[i])
+    return out
+
+
+def rotate(
+    per_hat: list[list[dict[str, Any]]],
+    slots: int,
+    day: date,
+    primary: list[bool] | None = None,
+) -> list[dict[str, Any]]:
+    """Interleave areas (round robin), then take a window that moves each
+    working day, so every area comes up at least once a week. When areas are
+    a mix of primary and secondary, primary areas enter the cycle twice, and
+    the window skips repeats so a day never asks the same question twice."""
+    pairs: list[dict[str, Any]]
+    if primary and len(set(primary)) > 1:
+        main = _interleave([qs for qs, p in zip(per_hat, primary, strict=True) if p])
+        side = _interleave([qs for qs, p in zip(per_hat, primary, strict=True) if not p])
+        pairs = []
+        if main and side:
+            for k in range(max(-(-len(main) // 2), len(side))):
+                pairs += [main[2 * k % len(main)], main[(2 * k + 1) % len(main)]]
+                pairs.append(side[k % len(side)])
+        else:
+            pairs = main or side
+    else:
+        pairs = _interleave(per_hat)
     if not pairs or slots == 0:
         return []
-    if len(pairs) <= slots:
-        return pairs
     start = (day.toordinal() * slots) % len(pairs)
-    return [pairs[(start + k) % len(pairs)] for k in range(slots)]
+    out: list[dict[str, Any]] = []
+    for k in range(len(pairs)):
+        q = pairs[(start + k) % len(pairs)]
+        if not any(q is x for x in out):
+            out.append(q)
+        if len(out) == slots:
+            break
+    return out
 
 
 async def build_for_user(conn: asyncpg.Connection, user_id: UUID, day: date) -> UUID | None:
@@ -48,11 +79,17 @@ async def build_for_user(conn: asyncpg.Connection, user_id: UUID, day: date) -> 
     )
     if existing:
         return UUID(str(existing))
-    if not await conn.fetchval("select core.is_working_day($1, $2)", day, user_id):
+    if not await conn.fetchval("select core.works_on($2, $1)", day, user_id):
         return None
 
     hats = await conn.fetch(
-        """select h.id, h.name from core.hats h
+        """select h.id, h.name,
+                  coalesce((select a.weight from core.hat_assignments a
+                             where a.hat_id = h.id and a.starts_on <= $1
+                               and (a.ends_on is null or a.ends_on >= $1)
+                             order by a.starts_on desc limit 1), 'primary') = 'primary'
+                    as is_primary
+             from core.hats h
             where h.status = 'active' and core.hat_responder(h.id, $1) = $2
             order by h.sort_order""",
         day,
@@ -89,7 +126,7 @@ async def build_for_user(conn: asyncpg.Connection, user_id: UUID, day: date) -> 
         }
         for f in followups
     ]
-    chosen += rotate(per_hat, core_slots(len(hats)), day)
+    chosen += rotate(per_hat, core_slots(len(hats)), day, [h["is_primary"] for h in hats])
     rhythm_kind = WEEKDAY_KIND.get(day.weekday())
     if rhythm_kind:
         rhythm = await conn.fetch(

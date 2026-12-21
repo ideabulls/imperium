@@ -21,6 +21,9 @@ DEFAULTS = {
     "checkin_missed": [2, 3, 5],
     # only raised at 3+ missed Daily Logs in a week: 3-4 go to Bimad (L2), 5 is L3
     "daily_log_missed": [0, 0, 5],
+    # an area that had an owner has none now, or its owner's account is deactivated:
+    # Bimad is told at once (L2)
+    "area_unowned": [0, 0, 9],
 }
 
 
@@ -130,6 +133,33 @@ async def conditions(conn: asyncpg.Connection, day: date) -> list[Condition]:
                 f"{p['full_name']} missed {p['n']} check-in(s) in the last week",
             )
         )
+    founder = await conn.fetchval(
+        "select id from core.users where role = 'founder' and status = 'active' limit 1"
+    )
+    if founder:
+        # Areas never assigned are a set-up item on the Go-live screen, not an alert.
+        for a in await conn.fetch(
+            """select h.id, h.name, o.full_name as owner_name
+                 from core.hats h
+                 left join core.hat_assignments a on a.hat_id = h.id and a.ends_on is null
+                 left join core.users o on o.id = a.owner_id
+                where h.status = 'active'
+                  and exists (select 1 from core.hat_assignments x where x.hat_id = h.id)
+                  and (a.id is null or o.status <> 'active')"""
+        ):
+            out.append(
+                Condition(
+                    "area_unowned",
+                    founder,
+                    "hat",
+                    a["id"],
+                    1,
+                    f"Area without an active owner: {a['name']}",
+                    f"{a['owner_name']}'s account is deactivated. Assign a new owner on Areas."
+                    if a["owner_name"]
+                    else "Assign an owner on Areas.",
+                )
+            )
     from app.modules.dailylog.engine import missed_this_week
 
     for p in await missed_this_week(conn, day):

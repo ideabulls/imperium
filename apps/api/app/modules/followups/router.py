@@ -66,14 +66,13 @@ async def create_followup(
         "select 1 from work.checkins where user_id = $1 and day = $2", user_id, today
     )
     if open_checkin or (
-        not has_checkin
-        and await conn.fetchval("select core.is_working_day($1, $2)", today, user_id)
+        not has_checkin and await conn.fetchval("select core.works_on($2, $1)", today, user_id)
     ):
         ask_on = today
     else:
         ask_on = await conn.fetchval(
             """select min(g::date) from generate_series($1::date + 1, $1::date + 60, '1 day') g
-                where core.is_working_day(g::date, $2)""",
+                where core.works_on($2, g::date)""",
             today,
             user_id,
         )

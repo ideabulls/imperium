@@ -22,6 +22,7 @@ const REASON: Record<string, string> = {
   weekend: "No check-in at the weekend.",
   holiday: "Today is a holiday. No check-in.",
   leave: "You are on leave today. Your areas' questions go to your backup.",
+  day_off: "Today is not on your working schedule. No check-in.",
   founder: "Check-ins are for staff. Your overview is on Radar.",
 };
 const LABEL: Record<string, string> = {
