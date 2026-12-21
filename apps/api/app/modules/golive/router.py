@@ -63,6 +63,8 @@ EXPORT_TABLES = [
     "knowledge.units",
     "knowledge.questions",
     "knowledge.gaps",
+    "knowledge.test_questions",
+    "knowledge.test_results",
     "ai.drafts",
     "ai.approved_answers",
     "ai.runs",

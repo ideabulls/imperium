@@ -329,7 +329,21 @@ async def strategy_propose(payload: dict[str, Any]) -> str:
     return await job(payload)
 
 
+async def memory_schedule(payload: dict[str, Any]) -> str:
+    from app.modules.learning.memory import schedule_job
+
+    return await schedule_job(_day(payload))
+
+
+async def memory_run(payload: dict[str, Any]) -> str:
+    from app.modules.learning.memory import run_job
+
+    return await run_job(payload)
+
+
 HANDLERS: dict[str, Handler] = {
+    "memory.schedule": memory_schedule,
+    "memory.run": memory_run,
     "strategy.propose": strategy_propose,
     "sales.research": sales_research,
     "sales.research_one": sales_research_one,

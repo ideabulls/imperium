@@ -32,6 +32,7 @@ from app.modules.health.router import router as health_router
 from app.modules.instructions.router import router as instructions_router
 from app.modules.internal.router import router as internal_router
 from app.modules.kpis.router import router as kpis_router
+from app.modules.learning.memory_router import router as memory_router
 from app.modules.learning.router import router as learning_router
 from app.modules.meetings.router import router as meetings_router
 from app.modules.notifications.router import router as notifications_router
@@ -121,6 +122,7 @@ def create_app(
         ask_router,
         reports_router,
         learning_router,
+        memory_router,
         imports_router,
         golive_router,
         demo_router,

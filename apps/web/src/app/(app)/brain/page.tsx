@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
 import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { Icon, type IconName } from "@/components/icons";
+import { MemoryTest } from "@/components/memory-test";
 import { AiTag, Badge, Card, Empty, PageTitle, Skeleton, Tabs, type BadgeTone } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmtTime } from "@/lib/tasks";
@@ -30,7 +31,7 @@ function Loading() {
   return <div className="flex flex-col gap-3"><Skeleton className="h-20" /><Skeleton className="h-20" /></div>;
 }
 
-type Tab = "ask" | "knowledge" | "review" | "gaps";
+type Tab = "ask" | "knowledge" | "review" | "gaps" | "test";
 
 export default function BrainPage() {
   const me = useMe();
@@ -40,14 +41,16 @@ export default function BrainPage() {
   const tabs: [Tab, string][] = [["ask", "Ask Imperium"], ["knowledge", "Knowledge"]];
   // "Make it knowledge" on a Company Context post opens here with ?from=<post id>.
   useEffect(() => {
-    const from = new URLSearchParams(window.location.search).get("from");
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("tab") === "test") setTab("test");
+    const from = params.get("from");
     if (!from) return;
     api.get<Post>(`/hub/${from}`).then((p) => {
       setDraftFrom({ kind: p.kind === "lesson" ? "lesson" : "fact", title: p.title, body: p.body, tags: p.tags, source_post_id: p.id });
       setTab("knowledge");
     }).catch(() => null);
   }, []);
-  if (curator) tabs.push(["review", me?.role === "founder" ? "To approve" : "To check"], ["gaps", "Gaps"]);
+  if (curator) tabs.push(["review", me?.role === "founder" ? "To approve" : "To check"], ["gaps", "Gaps"], ["test", "Memory test"]);
   return (
     <>
       <PageTitle eyebrow="Intelligence" sub="Company memory: find what others know, ask a question.">Corporate Brain</PageTitle>
@@ -61,6 +64,7 @@ export default function BrainPage() {
       {tab === "ask" ? <Ask /> : null}
       {tab === "knowledge" ? <KnowledgeList onNew={() => setDraftFrom({})} /> : null}
       {tab === "review" ? <Review founder={me?.role === "founder"} /> : null}
+      {tab === "test" && curator ? <MemoryTest founder={me?.role === "founder"} /> : null}
       {tab === "gaps" ? <Gaps onFill={(g) => setDraftFrom({ title: g.question, gap_id: g.id })} /> : null}
     </>
   );
