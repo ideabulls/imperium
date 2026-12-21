@@ -27,6 +27,7 @@ class InstructionItem(BaseModel):
     text: str
     task_id: UUID | None
     task_number: int | None
+    initiative_number: int | None = None
     source: str
     added_after_release: bool
     created_at: datetime
@@ -86,9 +87,10 @@ class ReleaseResult(BaseModel):
 async def _sheet(conn: asyncpg.Connection, sheet_id: UUID) -> Sheet:
     s = await conn.fetchrow("select * from work.instruction_sheets where id = $1", sheet_id)
     items = await conn.fetch(
-        """select i.id, i.kind, i.text, i.task_id, t.number as task_number, i.source,
-                  i.added_after_release, i.created_at
+        """select i.id, i.kind, i.text, i.task_id, t.number as task_number,
+                  ini.number as initiative_number, i.source, i.added_after_release, i.created_at
              from work.instruction_items i left join work.tasks t on t.id = i.task_id
+             left join work.initiatives ini on ini.id = t.initiative_id
             where i.sheet_id = $1 order by i.sort_order, i.created_at""",
         sheet_id,
     )

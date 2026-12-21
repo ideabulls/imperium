@@ -241,13 +241,15 @@ async def update_kr(kid: UUID, body: KRUpdate, user: SignedIn, request: Request)
     changes = body.model_dump(exclude_unset=True)
     async with db.transaction() as conn:
         k = await conn.fetchrow(
-            """select k.objective_id, o.owner_id from work.key_results k
-                 join work.objectives o on o.id = k.objective_id where k.id = $1""",
+            """select k.objective_id, o.owner_id, i.lead_id from work.key_results k
+                 join work.objectives o on o.id = k.objective_id
+                 left join work.initiatives i on i.id = k.initiative_id where k.id = $1""",
             kid,
         )
         if k is None:
             raise ApiError(404, "not_found", "No such key result")
-        if not (user.is_founder or k["owner_id"] == user.id):
+        # A strategy's success measures are kept by the initiative's lead.
+        if not (user.is_founder or user.id in (k["owner_id"], k["lead_id"])):
             raise ApiError(403, "forbidden", "Only the objective's owner or Bimad can update it")
         if not user.is_founder and ({"title", "target_value"} & set(changes)):
             raise ApiError(403, "forbidden", "Only Bimad changes the key result itself")

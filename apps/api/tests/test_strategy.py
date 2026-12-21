@@ -111,6 +111,23 @@ def test_strategy_approval_chain(
     an = [n["title"] for n in api.get("/api/v1/notifications", headers=h(at_)).json()["items"]]
     assert any("You lead strategy" in t for t in an)
 
+    # Daily Instructions show the tag on a strategy task.
+    s = api.post(
+        "/api/v1/instructions/items",
+        headers=h(f),
+        json={"user_id": abdul, "kind": "task", "text": "Book it", "task_id": tagged[0]["id"]},
+    )
+    assert s.status_code in (200, 201), s.text
+    assert s.json()["items"][0]["initiative_number"] == i["number"]
+
+    # The lead keeps the success measures up to date; a contributor cannot.
+    kr = f"/api/v1/objectives/key-results/{d['metrics'][0]['id']}"
+    assert api.patch(kr, headers=h(qt), json={"current_value": 1}).status_code == 403
+    assert api.patch(kr, headers=h(at_), json={"target_value": 9}).status_code == 403
+    assert api.patch(kr, headers=h(at_), json={"current_value": 1}).status_code == 200
+    d = api.get(f"/api/v1/strategy/initiatives/{i['id']}", headers=h(f)).json()
+    assert d["metrics"][0]["current_value"] == 1
+
     # Decision Log records the approval and the challenge.
     decisions = api.get("/api/v1/decisions", headers=h(f)).json()
     dec = [
