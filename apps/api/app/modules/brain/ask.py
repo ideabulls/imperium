@@ -1,5 +1,6 @@
 """Ask Imperium. A staff question is answered, in this order:
-1. from the Approved Answer Library (already approved by Bimad),
+1. from the Approved Answer Library, if Bimad already approved an answer to the same
+   question and it is still current (see library.py),
 2. by Claude from approved knowledge, as a draft that waits in Bimad's queue,
 3. or, when AI is off, by listing the matching approved items.
 No match at all opens a Knowledge Gap for the curator."""
@@ -20,6 +21,7 @@ from app.core.errors import ApiError
 from app.core.security import SignedIn
 from app.modules.brain.common import curator_ids, notify
 from app.modules.brain.knowledge import Hit, search
+from app.modules.brain.library import find_reusable
 
 router = APIRouter(prefix="/ask", tags=["brain"])
 log = structlog.get_logger()
@@ -103,12 +105,7 @@ async def ask(body: AskBody, user: SignedIn, request: Request, bg: BackgroundTas
         await write_audit(
             conn, user.actor(request), "ask.asked", "question", qid, after={"question": q}
         )
-        lib = await conn.fetchrow(
-            """select id, answer from ai.approved_answers
-                where status = 'active' and search @@ plainto_tsquery('english', $1)
-                order by ts_rank(search, plainto_tsquery('english', $1)) desc limit 1""",
-            q,
-        )
+        lib = await find_reusable(conn, q, user.id)
         if lib:
             await conn.execute(
                 """update knowledge.questions set status = 'answered', mode = 'library',
@@ -133,17 +130,25 @@ async def ask(body: AskBody, user: SignedIn, request: Request, bg: BackgroundTas
             [h.id for h in units],
         )
         if not gateway.live():
-            await _search_answer(conn, qid, hits)
+            await _search_answer(conn, qid, q, user.id, hits)
             return await _question(conn, qid)
     bg.add_task(answer_with_ai, qid)
     async with db.connection() as conn:
         return await _question(conn, qid)
 
 
-async def _search_answer(conn: asyncpg.Connection, qid: UUID, hits: list[Hit]) -> None:
-    label = {"knowledge": "Knowledge", "answer": "Approved answer", "decision": "Decision"}
+async def _search_answer(
+    conn: asyncpg.Connection, qid: UUID, question: str, asker: UUID, hits: list[Hit]
+) -> None:
+    """Nobody checks this list first, so it leaves out approved answers to other questions."""
+    found = [h for h in hits if h.kind != "answer"]
+    if not found:
+        await conn.execute("update knowledge.questions set status = 'no_answer' where id = $1", qid)
+        await open_gap(conn, qid, question, asker)
+        return
+    label = {"knowledge": "Knowledge", "decision": "Decision"}
     text = "Imperium found these approved items:\n" + "\n".join(
-        f"• {label[h.kind]}: {h.title}. {h.snippet}" for h in hits[:5]
+        f"• {label[h.kind]}: {h.title}. {h.snippet}" for h in found[:5]
     )
     await conn.execute(
         """update knowledge.questions set status = 'answered', mode = 'search', answer = $2,
@@ -180,7 +185,7 @@ async def answer_with_ai(qid: UUID) -> str:
     except gateway.AIRefused as e:
         log.info("ask.search_only", reason=str(e))
         async with db.transaction() as conn:
-            await _search_answer(conn, qid, hits)
+            await _search_answer(conn, qid, r["question"], r["asked_by"], hits)
         return "search"
     a: AIAnswer = res.parsed
     async with db.transaction() as conn:
