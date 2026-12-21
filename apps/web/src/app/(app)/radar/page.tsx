@@ -9,7 +9,7 @@ import { Icon, type IconName } from "@/components/icons";
 import { CountUp, KpiTile } from "@/components/kpi";
 import { AiTag, Badge, Card, Empty, PageSkeleton, type BadgeTone } from "@/components/ui";
 import { api } from "@/lib/api";
-import { CATEGORY, HEALTH, money, tag, type Initiative } from "@/lib/strategy";
+import { CATEGORY, GROWTH, HEALTH, HEALTH_TONE, money, tag, type Initiative } from "@/lib/strategy";
 import { fmtDay } from "@/lib/tasks";
 
 type Radar = {
@@ -40,8 +40,6 @@ const STATUS: Record<string, [string, BadgeTone]> = {
   none: ["No check-in", "neutral"],
 };
 // Categories that grow the business are shown first and marked as growth.
-const GROWTH = new Set(["new_business", "growth_opportunity", "revenue_improvement", "customer_acquisition", "strategic_partnership"]);
-const HEALTH_TONE: Record<string, BadgeTone> = { on_track: "ok", at_risk: "warn", failing: "risk" };
 const KR_TONE: Record<string, Signal> = { on_track: "ok", done: "ok", at_risk: "warn", off_track: "risk" };
 
 // The brief's real state from the records; nothing here is simulated.

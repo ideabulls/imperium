@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
-import { Button, ErrorNote } from "@/components/form";
+import { Bar, Ring, type Signal } from "@/components/charts";
+import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { Card, Empty, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 
@@ -10,7 +11,8 @@ type KR = { id: string; title: string; start_value: number; target_value: number
 type Objective = { id: string; quarter: string; title: string; description: string | null; owner_id: string | null; owner_name: string | null; status: string; key_results: KR[]; tasks_open: number; tasks_done: number; commitments: number; decisions: number };
 type Person = { id: string; full_name: string; role: string };
 
-const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
+const field = fieldClass;
+const KR_SIGNAL: Record<string, Signal> = { on_track: "ok", at_risk: "warn", off_track: "risk", done: "ok" };
 const KR_STATUS: Record<string, [string, string]> = {
   on_track: ["On track", "text-ok"],
   at_risk: ["At risk", "text-warn"],
@@ -38,9 +40,7 @@ function KRRow({ k, canUpdate, onSaved }: { k: KR; canUpdate: boolean; onSaved: 
           {k.current_value ?? "—"}{k.target_value !== null ? ` of ${k.target_value}` : ""} {k.unit ?? ""}
         </span>
         {k.progress !== null ? (
-          <div className="h-2 flex-1 overflow-hidden rounded bg-line">
-            <div className="h-full bg-brand" style={{ width: `${k.progress}%` }} />
-          </div>
+          <div className="flex-1"><Bar pct={k.progress} tone={KR_SIGNAL[k.status] ?? "brand"} className="h-2" label={`${k.title}: ${Math.round(k.progress)}%`} /></div>
         ) : null}
       </div>
       {k.note ? <p className="mt-1 text-xs text-muted">{k.note}</p> : null}
@@ -67,7 +67,7 @@ function KRRow({ k, canUpdate, onSaved }: { k: KR; canUpdate: boolean; onSaved: 
             <Button type="submit" variant="plain">Save</Button>
             <ErrorNote message={error} />
           </form>
-        ) : <button onClick={() => setOpen(true)} className="mt-1 text-xs text-brand underline">Update</button>
+        ) : <button onClick={() => setOpen(true)} className="mt-1 text-xs font-semibold text-brand hover:underline">Update</button>
       ) : null}
     </li>
   );
@@ -78,8 +78,10 @@ function ObjectiveCard({ o, founder, meId, onSaved, people }: { o: Objective; fo
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canUpdate = founder || o.owner_id === meId;
+  const measured = o.key_results.filter((k) => k.progress !== null);
+  const avg = measured.length ? measured.reduce((t, k) => t + (k.progress ?? 0), 0) / measured.length : null;
   return (
-    <Card title={o.title}>
+    <Card title={o.title} icon="flag" tone="brand" action={avg !== null ? <Ring pct={avg} size={44} label={`${o.title}: ${Math.round(avg)}% average progress`}><span className="text-[11px] font-semibold tabular-nums text-ink">{Math.round(avg)}%</span></Ring> : undefined}>
       <p className="mb-2 flex flex-wrap gap-3 text-xs text-muted">
         <span>Owner: {o.owner_name ?? "not set"}</span>
         <span>{o.tasks_open} open tasks · {o.tasks_done} done</span>
@@ -88,7 +90,7 @@ function ObjectiveCard({ o, founder, meId, onSaved, people }: { o: Objective; fo
       </p>
       {o.description ? <p className="mb-2 text-sm">{o.description}</p> : null}
       {o.key_results.length === 0 ? <Empty>No key results yet.</Empty> : (
-        <ul className="divide-y divide-line">{o.key_results.map((k) => <KRRow key={k.id} k={k} canUpdate={canUpdate} onSaved={onSaved} />)}</ul>
+        <ul className="divide-y divide-line/60">{o.key_results.map((k) => <KRRow key={k.id} k={k} canUpdate={canUpdate} onSaved={onSaved} />)}</ul>
       )}
       <ErrorNote message={error} />
       {founder ? (
@@ -112,7 +114,7 @@ function ObjectiveCard({ o, founder, meId, onSaved, people }: { o: Objective; fo
               <input name="unit" placeholder="Unit" maxLength={20} className={`${field} w-24`} />
               <Button type="submit" variant="plain">Add</Button>
             </form>
-          ) : <button onClick={() => setAdding(true)} className="text-brand underline">Add key result</button>}
+          ) : <button onClick={() => setAdding(true)} className="font-semibold text-brand hover:underline">Add key result</button>}
           {editing ? (
             <form className="flex w-full flex-wrap gap-2" onSubmit={async (e) => {
               e.preventDefault();
@@ -136,7 +138,7 @@ function ObjectiveCard({ o, founder, meId, onSaved, people }: { o: Objective; fo
               </select>
               <Button type="submit" variant="plain">Save</Button>
             </form>
-          ) : <button onClick={() => setEditing(true)} className="text-brand underline">Edit objective</button>}
+          ) : <button onClick={() => setEditing(true)} className="font-semibold text-brand hover:underline">Edit objective</button>}
         </div>
       ) : null}
     </Card>
@@ -165,7 +167,7 @@ export default function ObjectivesPage() {
 
   return (
     <>
-      <PageTitle sub="What the company is trying to achieve this quarter. Tasks and weekly commitments link to these.">Objectives</PageTitle>
+      <PageTitle eyebrow="Executive" sub="What the company is trying to achieve this quarter. Tasks and weekly commitments link to these.">Objectives</PageTitle>
       <div className="mb-4 flex items-center gap-2 text-sm">
         <label className="text-muted" htmlFor="q">Quarter</label>
         <input id="q" value={quarter} onChange={(e) => setQuarter(e.target.value.toUpperCase())} pattern="[0-9]{4}-Q[1-4]" className={`${field} w-28`} />

@@ -26,6 +26,10 @@ export const HEALTH: Record<string, [string, string]> = {
   failing: ["Failing", "bg-risk/10 text-risk"],
 };
 
+// Categories that grow the business; shown first and highlighted in the UI.
+export const GROWTH = new Set(["new_business", "growth_opportunity", "revenue_improvement", "customer_acquisition", "strategic_partnership"]);
+export const HEALTH_TONE: Record<string, "ok" | "warn" | "risk"> = { on_track: "ok", at_risk: "warn", failing: "risk" };
+
 export type Money = { amount: string | number | null; currency: string | null; basis: string | null };
 export type ProposalTask = { title: string; owner_id: string; due_on: string; definition_of_done: string | null; effort_size: string | null };
 export type Metric = { title: string; unit: string | null; baseline: number; target: number };
