@@ -119,14 +119,15 @@ export function Badge({ tone = "neutral", children, dot = true }: { tone?: Badge
   queue state, a question's status). With no status it only says "Imperium".
   It never animates unless the record itself says work is running.
 */
-export function AiTag({ status, running = false }: { status?: string; running?: boolean }) {
+export function AiTag({ status, running = false, onDark = false }: { status?: string; running?: boolean; onDark?: boolean }) {
+  const look = onDark ? "bg-white/10 text-white ring-white/20" : "bg-ai/10 text-ai ring-ai/25";
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-ai/10 py-0.5 pl-1 pr-2 text-xs font-medium text-ai ring-1 ring-inset ring-ai/25">
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full py-0.5 pl-1 pr-2 text-xs font-medium ring-1 ring-inset ${look}`}>
       <span className="bg-imperium inline-flex h-4 w-4 items-center justify-center rounded-full text-white">
         <Icon name="sparkle" size={10} strokeWidth={2.25} />
       </span>
       Imperium{status ? <span className="font-normal opacity-85">· {status}</span> : null}
-      {running ? <span className="ml-0.5 h-1.5 w-1.5 animate-ai-pulse rounded-full bg-ai-fill" aria-hidden="true" /> : null}
+      {running ? <span className={`ml-0.5 h-1.5 w-1.5 animate-ai-pulse rounded-full ${onDark ? "bg-white" : "bg-ai-fill"}`} aria-hidden="true" /> : null}
     </span>
   );
 }

@@ -50,6 +50,64 @@ const checkin = {
     { id: "q4", kind: "mid_week", hat_name: null, prompt: "How confident are you in this week's commitments?", answer_type: "choice", choices: ["On track", "Some risk", "Off track"], answer: null },
   ],
 };
+const initiative = (n, title, category, health, lead, objective, benefit, review, open, overdue) => ({
+  id: `i${n}`, number: n, title, category, objective_id: "o1", objective_title: objective, lead_id: "u1", lead_name: lead,
+  contributor_ids: [], contributor_names: [], justification: "", benefit_amount: benefit, benefit_currency: benefit ? "NGN" : null,
+  benefit_basis: null, cost_amount: null, cost_currency: null, cost_staff_days: null, cost_basis: null,
+  starts_on: "2026-12-01", review_on: review, ends_on: "2027-03-31", status: "active", health, outcome_note: null,
+  open_tasks: open, overdue_tasks: overdue, created_at: "2026-12-01T09:00:00Z", risks: [], assumptions: [], challenges: [], evidence: [],
+});
+const initiatives = [
+  initiative(3, "Win three facility-management contracts in Abuja", "new_business", "on_track", "Abdul", "Grow recurring revenue", "45000000", "2026-12-27", 6, 0),
+  initiative(4, "Cut invoice collection time to 30 days", "revenue_improvement", "at_risk", "Queen", "Improve cash flow", "12000000", "2026-12-24", 4, 2),
+  initiative(5, "Partner with two solar installers for referrals", "strategic_partnership", "on_track", "Yusuf", "Grow recurring revenue", null, "2027-01-03", 3, 0),
+  initiative(6, "Standardise site-visit reports", "operational_improvement", "failing", "Joy", "Deliver every project on time", null, "2026-12-23", 5, 3),
+];
+const kr = (id, title, status, progress) => ({ id, title, status, progress, start_value: 0, target_value: 100, current_value: progress, unit: null, note: null });
+const objectives = [
+  { id: "o1", quarter: "2026-Q4", title: "Grow recurring revenue", description: null, owner_id: null, owner_name: "Abdul", status: "active",
+    key_results: [kr("k1", "Signed contracts", "on_track", 66), kr("k2", "Pipeline value", "at_risk", 48)], tasks_open: 9, tasks_done: 14, commitments: 0, decisions: 0 },
+  { id: "o2", quarter: "2026-Q4", title: "Improve cash flow", description: null, owner_id: null, owner_name: "Queen", status: "active",
+    key_results: [kr("k3", "Days sales outstanding", "off_track", 22), kr("k4", "Invoices chased weekly", "on_track", 80)], tasks_open: 5, tasks_done: 6, commitments: 0, decisions: 0 },
+  { id: "o3", quarter: "2026-Q4", title: "Deliver every project on time", description: null, owner_id: null, owner_name: "Yusuf", status: "active",
+    key_results: [kr("k5", "On-time milestones", "on_track", 85)], tasks_open: 11, tasks_done: 20, commitments: 0, decisions: 0 },
+];
+const sales = { summary: { waiting_approval: 7, approved_not_pushed: 2, to_validate: 3, researched_7d: 18, pushed_7d: 5, by_status: {}, by_priority: {} },
+  settings: { enabled: true }, month_spent_usd: 23.4, month_cap_usd: 100, crm_configured: true, industries: [] };
+const queue = [
+  { id: "d1", capability_key: "strategy.propose", subject_name: null, risk: "medium", review_window: 2, title: "Bundle maintenance with solar installs", body: {
+    title: "Bundle maintenance with solar installs", category: "growth_opportunity", objective_id: "o1", new_objective: null,
+    justification: "Clients who buy installs ask for upkeep.", evidence: [], benefit: { amount: 8000000, currency: "NGN", basis: "4 contracts" },
+    cost: { amount: 500000, currency: "NGN", basis: "materials", staff_days: 6 }, risks: [{ risk: "Capacity", mitigation: "Stagger visits" }],
+    assumptions: [], challenges: [], lead_id: "u1", contributor_ids: [], tasks: [], starts_on: "2027-01-04", review_on: "2027-01-18", ends_on: "2027-03-31", metrics: [] }, rationale: null, created_at: iso(10, 50) },
+  { id: "d2", capability_key: "instruction.item", subject_name: "Abdul", risk: "low", review_window: 1, title: "Visit the Wuse client", body: {}, rationale: null, created_at: iso(10, 45) },
+];
+const brief = {
+  day: today, pending_proposals: 6, ai_available: true, month_spent_usd: 23.4, month_cap_usd: 100,
+  sales: { enabled: true, waiting_approval: 7, approved_not_pushed: 2, to_validate: 3, researched_7d: 18, pushed_7d: 5, by_priority: {} },
+  brief: {
+    day: today, status: "ready", mode: "ai", runs: 1, cost_usd: 0.38, generated_at: iso(10, 31), reviewed_at: null, ai_note: null,
+    headline: radarHeadline(),
+    sections: [
+      { key: "decisions", title: "Decisions for you", items: [
+        { text: "Approve the permit renewal fee so the Lekki site can open on 6 January.", person: "Queen" },
+        { text: "Choose between the two solar installers shortlisted for the referral partnership.", person: "Yusuf" } ] },
+      { key: "overdue", title: "Overdue", items: [
+        { text: "Client invoice follow-up for the Wuse project, 3 days late.", person: "Abdul" },
+        { text: "Site-visit report template, 2 days late.", person: "Joy" } ] },
+      { key: "risks", title: "Risks", items: [
+        { text: "Two client deliveries depend on one vendor who has not confirmed dates.", person: null } ] },
+      { key: "missed", title: "Missed check-ins", items: [ { text: "Has not answered 4 of 6 questions yet.", person: "Abdul" } ] },
+      { key: "progress", title: "Progress", items: [
+        { text: "Three facility-management proposals sent this week.", person: "Abdul" },
+        { text: "Collections: NGN 4.2m received against invoices due this month.", person: "Queen" },
+        { text: "Project milestone for the Garki office handed over on time.", person: "Yusuf" } ] },
+    ],
+    rules_sections: [ { key: "overdue", title: "Overdue tasks", items: [ { text: "#41 Wuse invoice follow-up", person: "Abdul" }, { text: "#52 Visit report template", person: "Joy" } ] } ],
+  },
+};
+function radarHeadline() { return "Two client deliveries are at risk this week; the permit renewal needs your decision today."; }
+
 const slot = { day: today, needed: true, reason: null, editable: true, log: null, files: [] };
 
 export function fixturesFor(who) {
@@ -59,7 +117,8 @@ export function fixturesFor(who) {
     "/notifications": notifications,
   };
   if (who === "founder") {
-    return { ...common, "/radar": radar, "/checkins/overview": overview };
+    return { ...common, "/radar": radar, "/checkins/overview": overview, "/strategy/initiatives": initiatives, "/objectives": objectives,
+      "/sales/summary": sales, "/queue": queue, "/brief": brief };
   }
   return {
     ...common,
