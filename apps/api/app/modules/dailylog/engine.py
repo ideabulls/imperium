@@ -20,7 +20,7 @@ async def previous_working_day(conn: asyncpg.Connection, user_id: UUID, day: dat
     """The person's last working day before `day`, looking back up to 10 days."""
     for back in range(1, 11):
         d = day - timedelta(days=back)
-        if await conn.fetchval("select core.is_working_day($1, $2)", d, user_id):
+        if await conn.fetchval("select core.works_on($2, $1)", d, user_id):
             return d
     return None
 
@@ -32,7 +32,7 @@ async def can_write(
     Today: from 15:00 until 23:59. The previous working day: all of today,
     if it was missed or is being written late today."""
     today = now.date()
-    if not await conn.fetchval("select core.is_working_day($1, $2)", day, user_id):
+    if not await conn.fetchval("select core.works_on($2, $1)", day, user_id):
         return False, "You were not working that day, so no Daily Log is needed."
     if day == today:
         if now.time() < OPENS:
@@ -94,7 +94,7 @@ async def remind(conn: asyncpg.Connection, day: date) -> int:
     rows = await conn.fetch(
         """select u.id from core.users u
             where u.status = 'active' and u.role <> 'founder'
-              and core.is_working_day($1, u.id)
+              and core.works_on(u.id, $1)
               and not exists (select 1 from work.daily_logs l
                                where l.user_id = u.id and l.day = $1)
               and not exists (select 1 from core.notifications n
@@ -119,7 +119,7 @@ async def mark_missed(conn: asyncpg.Connection, day: date) -> int:
         """insert into work.daily_logs (user_id, day, status)
            select u.id, $1, 'missed' from core.users u
             where u.status = 'active' and u.role <> 'founder'
-              and core.is_working_day($1, u.id)
+              and core.works_on(u.id, $1)
            on conflict (user_id, day) do nothing""",
         day,
     )

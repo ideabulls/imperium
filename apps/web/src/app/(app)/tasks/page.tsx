@@ -14,6 +14,7 @@ type Column = {
   owner_name: string;
   open: number;
   load: number;
+  capacity: number | null;
   overdue: number;
   blocked: number;
   awaiting_ack: number;
@@ -77,11 +78,18 @@ function Board({ readOnly }: { readOnly: boolean }) {
       {readOnly ? <p className="text-sm text-muted">Coordinator view: you can see everyone&apos;s tasks; only Bimad changes them.</p> : null}
       {cols.map((c) => (
         <Card key={c.owner_id ?? "none"} title={c.owner_name}>
-          <div className="mb-2 flex items-center gap-2 text-xs text-muted" title="Load: small task 1, medium 3, large 8, size not set 2">
-            <span className="w-16">Load {c.load}</span>
+          <div className="mb-2 flex items-center gap-2 text-xs text-muted" title="Load: small task 1, medium 3, large 8, size not set 2. Capacity comes from the person's profile.">
+            <span className={`w-24 ${c.capacity && c.load > c.capacity ? "font-medium text-risk" : ""}`}>
+              Load {c.load}{c.capacity ? ` / ${c.capacity}` : ""}
+            </span>
             <div className="h-2 flex-1 overflow-hidden rounded bg-line">
-              <div className={`h-full ${c.load > 16 ? "bg-risk" : c.load > 10 ? "bg-warn" : "bg-ok"}`} style={{ width: `${Math.min(100, (100 * c.load) / maxLoad)}%` }} />
+              <div className={`h-full ${
+                c.capacity
+                  ? c.load > c.capacity ? "bg-risk" : c.load > 0.8 * c.capacity ? "bg-warn" : "bg-ok"
+                  : c.load > 16 ? "bg-risk" : c.load > 10 ? "bg-warn" : "bg-ok"
+              }`} style={{ width: `${Math.min(100, (100 * c.load) / (c.capacity ?? maxLoad))}%` }} />
             </div>
+            {c.capacity && c.load > c.capacity ? <span className="text-risk">over capacity</span> : null}
           </div>
           <p className="mb-1 flex flex-wrap gap-3 text-xs text-muted">
             <span>{c.open} open</span>

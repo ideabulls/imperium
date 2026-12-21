@@ -202,7 +202,7 @@ async def shared_context(conn: asyncpg.Connection, day: date) -> list[dict[str, 
 
 async def collect(conn: asyncpg.Connection, day: date) -> dict[str, Any]:
     people = await conn.fetch(
-        """select u.id, u.full_name, core.is_working_day($1, u.id) as working
+        """select u.id, u.full_name, core.works_on(u.id, $1) as working
              from core.users u where u.status = 'active' and u.role <> 'founder'
             order by u.full_name""",
         day,

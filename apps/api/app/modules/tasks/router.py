@@ -308,6 +308,7 @@ class BoardColumn(BaseModel):
     awaiting_ack: int
     done_awaiting_verify: int
     load: int
+    capacity: int | None  # weekly load points from the person's profile
     tasks: list[Task]
 
 
@@ -318,7 +319,7 @@ EFFORT_POINTS = {"small": 1, "medium": 3, "large": 8}
 async def board(_: CoordinatorOrFounder) -> list[BoardColumn]:
     async with db.connection() as conn:
         people = await conn.fetch(
-            """select id, full_name from core.users
+            """select id, full_name, core.weekly_capacity(id) as capacity from core.users
                 where role <> 'founder' and status = 'active' order by full_name"""
         )
         rows = await conn.fetch(
@@ -329,6 +330,7 @@ async def board(_: CoordinatorOrFounder) -> list[BoardColumn]:
         )
     tasks = [_task(r) for r in rows]
     cols: list[BoardColumn] = []
+    capacity = {p["id"]: p["capacity"] for p in people}
     for owner_id, name in [(p["id"], p["full_name"]) for p in people] + [(None, "Unassigned")]:
         mine = [t for t in tasks if t.owner_id == owner_id]
         if owner_id is None and not mine:
@@ -345,6 +347,7 @@ async def board(_: CoordinatorOrFounder) -> list[BoardColumn]:
                 load=sum(
                     EFFORT_POINTS.get(t.effort_size or "", 2) for t in mine if t.state in OPEN
                 ),
+                capacity=capacity.get(owner_id) if owner_id else None,
                 tasks=mine,
             )
         )

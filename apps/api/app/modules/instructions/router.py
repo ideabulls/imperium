@@ -166,7 +166,7 @@ async def board(_: Founder, day: date | None = None) -> Board:
     d = day or clock.now_wat().date()
     async with db.connection() as conn:
         users = await conn.fetch(
-            """select u.id, u.full_name, core.is_working_day($1, u.id) as working,
+            """select u.id, u.full_name, core.works_on(u.id, $1) as working,
                       c.id as checkin_id, coalesce(c.status::text, 'none') as checkin_status,
                       s.id as sheet_id
                  from core.users u
