@@ -81,6 +81,11 @@ async def _apply(
         from app.modules.sales.engine import apply_approval
 
         await apply_approval(conn, body)
+    elif cap == "strategy.propose":
+        from app.modules.strategy.service import apply_strategy
+
+        await apply_strategy(conn, d["id"], body, by)
+        return
     elif cap == "followup.question":
         await create_followup(
             conn, UUID(str(body["user_id"])), str(body["question"]), by, draft_id=d["id"]

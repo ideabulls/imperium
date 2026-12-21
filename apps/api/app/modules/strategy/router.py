@@ -1,0 +1,160 @@
+"""Strategy screen API: initiatives created from approved strategies.
+
+Bimad sees every initiative with all fields. A lead or contributor sees the
+initiatives they are part of, without the founder-only fields (risks,
+assumptions, challenges, evidence), because evidence can quote Daily Logs."""
+
+from typing import Any
+from uuid import UUID
+
+import asyncpg
+from fastapi import APIRouter, Request
+
+from app.core import clock, db
+from app.core.audit import write_audit
+from app.core.errors import ApiError
+from app.core.security import CurrentUser, Founder, SignedIn
+from app.modules.strategy.schemas import (
+    Initiative,
+    InitiativeDetail,
+    InitiativeMetric,
+    InitiativeTask,
+    StatusBody,
+)
+
+router = APIRouter(prefix="/strategy", tags=["strategy"])
+
+_SELECT = """
+select i.*, o.title as objective_title, l.full_name as lead_name,
+       coalesce((select array_agg(u.full_name order by u.full_name) from core.users u
+                  where u.id = any(i.contributor_ids)), '{}') as contributor_names,
+       (select count(*) from work.tasks t where t.initiative_id = i.id
+          and t.state not in ('done', 'verified', 'cancelled'))::int as open_tasks,
+       (select count(*) from work.tasks t where t.initiative_id = i.id and t.due_on < $1
+          and t.state not in ('done', 'verified', 'cancelled'))::int as overdue_tasks
+  from work.initiatives i
+  join work.objectives o on o.id = i.objective_id
+  join core.users l on l.id = i.lead_id
+"""
+
+_FOUNDER_ONLY = ("risks", "assumptions", "challenges", "evidence", "decision_id", "source_draft_id")
+
+
+def _visible(user: CurrentUser) -> str:
+    if user.is_founder:
+        return "$2::uuid is not null"
+    return "(i.lead_id = $2 or $2 = any(i.contributor_ids))"
+
+
+def _out(r: asyncpg.Record, founder: bool) -> dict[str, Any]:
+    d = {k: r[k] for k in Initiative.model_fields if k in r.keys()}
+    if not founder:
+        for k in _FOUNDER_ONLY:
+            d.pop(k, None)
+    return d
+
+
+@router.get("/initiatives", response_model=list[Initiative])
+async def list_initiatives(user: SignedIn, status: str = "open") -> list[Initiative]:
+    where = [_visible(user)]
+    if status == "open":
+        where.append("i.status in ('active', 'paused')")
+    elif status != "all":
+        where.append("i.status = $3")
+    async with db.connection() as conn:
+        args: list[Any] = [clock.now_wat().date(), user.id]
+        if status not in ("open", "all"):
+            args.append(status)
+        rows = await conn.fetch(
+            _SELECT + " where " + " and ".join(where) + " order by o.sort_order, o.title, i.number",
+            *args,
+        )
+    return [Initiative(**_out(r, user.is_founder)) for r in rows]
+
+
+async def _detail(conn: asyncpg.Connection, iid: UUID, user: CurrentUser) -> InitiativeDetail:
+    today = clock.now_wat().date()
+    r = await conn.fetchrow(_SELECT + f" where i.id = $3 and {_visible(user)}", today, user.id, iid)
+    if r is None:
+        raise ApiError(404, "not_found", "No such initiative")
+    tasks = await conn.fetch(
+        """select t.id, t.number, t.title, u.full_name as owner_name, t.state::text as state,
+                  t.due_on, (t.due_on < $2 and t.state not in ('done', 'verified', 'cancelled'))
+                    is true as overdue
+             from work.tasks t left join core.users u on u.id = t.owner_id
+            where t.initiative_id = $1 order by t.due_on nulls last, t.number""",
+        iid,
+        today,
+    )
+    metrics = await conn.fetch(
+        """select id, title, unit, start_value::float8 as start_value,
+                  current_value::float8 as current_value, target_value::float8 as target_value,
+                  status from work.key_results where initiative_id = $1 order by sort_order""",
+        iid,
+    )
+    return InitiativeDetail(
+        **_out(r, user.is_founder),
+        tasks=[InitiativeTask(**dict(t)) for t in tasks],
+        metrics=[InitiativeMetric(**dict(m)) for m in metrics],
+    )
+
+
+@router.get("/initiatives/{iid}", response_model=InitiativeDetail)
+async def get_initiative(iid: UUID, user: SignedIn) -> InitiativeDetail:
+    async with db.connection() as conn:
+        return await _detail(conn, iid, user)
+
+
+_NEXT = {
+    "pause": ({"active"}, "paused"),
+    "resume": ({"paused"}, "active"),
+    "stop": ({"active", "paused"}, "stopped"),
+    "succeed": ({"active", "paused"}, "succeeded"),
+    "fail": ({"active", "paused"}, "failed"),
+}
+
+
+@router.post("/initiatives/{iid}/status", response_model=InitiativeDetail)
+async def set_status(
+    iid: UUID, body: StatusBody, user: Founder, request: Request
+) -> InitiativeDetail:
+    """Pause, resume, or close (stop, succeeded, failed) with an outcome note.
+    Closing does not cancel the initiative's open tasks; Bimad decides those
+    on the task board."""
+    allowed, to = _NEXT[body.action]
+    note = (body.note or "").strip() or None
+    closing = to in ("stopped", "succeeded", "failed")
+    if closing and not note:
+        raise ApiError(422, "missing", "Write the outcome: what happened and what was learned")
+    async with db.transaction() as conn:
+        cur = await conn.fetchrow(
+            "select status from work.initiatives where id = $1 for update", iid
+        )
+        if cur is None:
+            raise ApiError(404, "not_found", "No such initiative")
+        if cur["status"] not in allowed:
+            raise ApiError(
+                409, "invalid_state", f"A {cur['status']} initiative cannot {body.action}"
+            )
+        await conn.execute(
+            """update work.initiatives set status = $2,
+                      outcome_note = coalesce($3, outcome_note),
+                      closed_at = case when $4 then now() end,
+                      closed_by = case when $4 then $5::uuid end
+                where id = $1""",
+            iid,
+            to,
+            note,
+            closing,
+            user.id,
+        )
+        await write_audit(
+            conn,
+            user.actor(request),
+            f"initiative.{to}",
+            "initiative",
+            iid,
+            before={"status": cur["status"]},
+            after={"status": to, "note": note},
+        )
+        return await _detail(conn, iid, user)

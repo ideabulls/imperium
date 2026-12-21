@@ -44,6 +44,8 @@ class Task(BaseModel):
     source: str
     objective_id: UUID | None
     objective_title: str | None
+    initiative_id: UUID | None
+    initiative_number: int | None
     meeting_id: UUID | None
     due_on: date | None
     original_due_on: date | None
@@ -146,7 +148,7 @@ _SELECT = """
 select t.*, t.state::text as state, t.priority::text as priority,
        t.effort_size::text as effort_size,
        h.name as hat_name, o.full_name as owner_name, b.full_name as blocked_by_name,
-       obj.title as objective_title,
+       obj.title as objective_title, ini.number as initiative_number,
        (t.due_on is not null and t.due_on < $1
         and t.state not in ('done', 'verified', 'cancelled')) as overdue,
        (t.state = 'assigned' and t.ack_due_at is not null and t.ack_due_at < now()) as ack_overdue
@@ -155,6 +157,7 @@ select t.*, t.state::text as state, t.priority::text as priority,
   left join core.users o on o.id = t.owner_id
   left join core.users b on b.id = t.blocked_by_user_id
   left join work.objectives obj on obj.id = t.objective_id
+  left join work.initiatives ini on ini.id = t.initiative_id
 """
 
 
