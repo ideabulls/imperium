@@ -20,6 +20,7 @@ export const NAV: NavItem[] = [
   { href: "/report", label: "Weekly report", roles: ["founder"] },
   { href: "/week", label: "Week", roles: ["founder", "employee", "manager"] },
   { href: "/calendar", label: "Calendar", roles: ["founder", "employee", "manager"] },
+  { href: "/profile", label: "My profile", roles: ["employee", "manager"] },
   { href: "/responsibilities", label: "Areas", roles: ["founder"] },
   { href: "/people", label: "People", roles: ["founder"] },
   { href: "/archive", label: "File archive", roles: ["founder", "employee", "manager"], archiversOnly: true },
