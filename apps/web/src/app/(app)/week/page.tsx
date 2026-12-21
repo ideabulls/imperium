@@ -32,7 +32,7 @@ function CloseOut({ c, onDone }: { c: Commitment; onDone: (w: Week) => void }) {
       <ErrorNote message={error} />
       <div className="flex gap-2">
         {(["done", "partly", "missed"] as const).map((s) => (
-          <button type="button" key={s} onClick={() => setStatus(s)} className={`rounded-md border px-3 py-1.5 text-sm ${status === s ? "border-brand bg-brand text-white" : "border-line"}`}>{STATUS[s]}</button>
+          <button type="button" key={s} onClick={() => setStatus(s)} className={`rounded-md border px-3 py-1.5 text-sm ${status === s ? "border-brand bg-brand text-brand-ink" : "border-line"}`}>{STATUS[s]}</button>
         ))}
       </div>
       {status !== "done" ? <input required value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why, briefly" className={field} /> : null}

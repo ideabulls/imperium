@@ -83,7 +83,7 @@ export default function BriefPage() {
           <Card title="Preparing"><Empty>Reading today&apos;s check-ins and tasks. This takes about a minute…</Empty></Card>
         ) : (
           <>
-            <div className="rounded-xl bg-ink p-4 text-surface">
+            <div className="bg-executive rounded-2xl p-5 text-white shadow-lift">
               <p className="text-lg font-semibold">{b.headline ?? "Today's facts from the records"}</p>
               <p className="mt-1 text-xs opacity-80">
                 {b.mode === "ai" ? "Written by Imperium" : "Rules only"} · {fmtTime(b.generated_at)}

@@ -52,7 +52,7 @@ export default function RadarPage() {
       <PageTitle sub={`${fmtDay(r.day)}${r.working_day ? "" : " · not a working day"}`}>Company Radar</PageTitle>
       <div className="flex flex-col gap-4">
         {r.brief_headline || r.brief_status ? (
-          <Link href="/brief" className="rounded-xl bg-ink p-4 text-surface">
+          <Link href="/brief" className="bg-executive rounded-2xl p-5 text-white shadow-lift">
             <p className="text-xs uppercase tracking-wide opacity-70">Chairman Brief{r.brief_status === "reviewed" ? " · reviewed" : ""}</p>
             <p className="font-semibold">{r.brief_headline ?? "Open today's brief"}</p>
           </Link>
@@ -72,7 +72,7 @@ export default function RadarPage() {
             <ul className="divide-y divide-line text-sm">
               {r.top_escalations.map((e) => (
                 <li key={e.id} className="py-2">
-                  <span className={`mr-2 rounded px-1.5 py-0.5 text-xs font-semibold ${e.level >= 3 ? "bg-risk text-white" : "bg-risk/10 text-risk"}`}>L{e.level}</span>
+                  <span className={`mr-2 rounded px-1.5 py-0.5 text-xs font-semibold ${e.level >= 3 ? "bg-risk text-on-fill" : "bg-risk/10 text-risk"}`}>L{e.level}</span>
                   {e.record_type === "task" && e.record_id ? <Link className="underline" href={`/tasks/${e.record_id}`}>{e.title}</Link> : e.title}
                 </li>
               ))}

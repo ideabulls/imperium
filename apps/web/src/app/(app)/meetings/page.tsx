@@ -267,7 +267,7 @@ export default function MeetingsPage() {
   }, []);
   useEffect(load, [load]);
   const tabBtn = (k: typeof tab, l: string) => (
-    <button onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-sm ${tab === k ? "bg-brand text-white" : "text-muted"}`}>{l}</button>
+    <button onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-sm ${tab === k ? "bg-brand text-brand-ink" : "text-muted"}`}>{l}</button>
   );
   return (
     <>

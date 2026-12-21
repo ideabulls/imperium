@@ -1,0 +1,61 @@
+// Preview harness: photographs screens with sample API answers so no staging
+// data is touched. Dev-only; not part of the app or its build.
+// Usage: pnpm build && node scripts/preview/shoot.mjs <out-dir> (app served on PREVIEW_URL, default http://localhost:3100)
+import { createRequire } from "node:module";
+
+// Playwright is not an app dependency; use the copy installed on the machine.
+const { chromium } = createRequire(import.meta.url)("playwright");
+import { fixturesFor } from "./fixtures.mjs";
+
+const BASE = process.env.PREVIEW_URL ?? "http://localhost:3100";
+const OUT = process.argv[2] ?? "preview-shots";
+
+const SIZES = { desktop: { width: 1440, height: 900 }, tablet: { width: 1024, height: 768 }, phone: { width: 390, height: 844 } };
+
+async function shoot(browser, { name, who, path, size, theme, prefs = {}, act }) {
+  const ctx = await browser.newContext({ viewport: SIZES[size], deviceScaleFactor: 2, colorScheme: theme, isMobile: size === "phone", hasTouch: size === "phone" });
+  await ctx.addInitScript((p) => {
+    for (const [k, v] of Object.entries(p)) localStorage.setItem(k, v);
+  }, { "imperium.theme": theme, ...prefs });
+  const data = who ? fixturesFor(who) : {};
+  await ctx.route("**/api/proxy/**", (route) => {
+    const url = new URL(route.request().url());
+    const key = url.pathname.replace(/^\/api\/proxy/, "");
+    if (key in data) return route.fulfill({ json: data[key] });
+    if (key === "/auth/setup") return route.fulfill({ json: { needs_setup: false } });
+    return route.fulfill({ status: 404, json: { error: { code: "not_found", message: "Not in the preview sample" } } });
+  });
+  const page = await ctx.newPage();
+  await page.goto(BASE + path, { waitUntil: "networkidle" });
+  if (act) await act(page);
+  await page.evaluate(() => {
+    const tag = document.createElement("div");
+    tag.textContent = "Preview · sample data";
+    tag.style.cssText = "position:fixed;right:12px;bottom:72px;z-index:99;background:#7956f3;color:#fff;font:600 11px/1 Inter,sans-serif;padding:6px 9px;border-radius:999px;opacity:.9";
+    document.body.appendChild(tag);
+  });
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${OUT}/${name}.png` });
+  await ctx.close();
+}
+
+const SHOTS = [
+  { name: "01-founder-desktop-light", who: "founder", path: "/radar", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "0" } },
+  { name: "02-founder-desktop-dark", who: "founder", path: "/radar", size: "desktop", theme: "dark", prefs: { "imperium.nav.compact": "0" } },
+  { name: "03-founder-compact-notifications-light", who: "founder", path: "/radar", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "1" },
+    act: (p) => p.locator("aside").getByRole("button", { name: /Notifications/ }).click() },
+  { name: "04-founder-tablet-dark", who: "founder", path: "/radar", size: "tablet", theme: "dark" },
+  { name: "05-founder-phone-light", who: "founder", path: "/radar", size: "phone", theme: "light" },
+  { name: "06-staff-phone-light", who: "staff", path: "/today", size: "phone", theme: "light" },
+  { name: "07-staff-phone-dark", who: "staff", path: "/today", size: "phone", theme: "dark" },
+  { name: "08-staff-phone-more-dark", who: "staff", path: "/today", size: "phone", theme: "dark", act: (p) => p.getByRole("button", { name: "More" }).click() },
+  { name: "09-staff-desktop-light", who: "staff", path: "/today", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "0" } },
+  { name: "10-sign-in-desktop-light", who: null, path: "/sign-in", size: "desktop", theme: "light" },
+  { name: "11-sign-in-phone-dark", who: null, path: "/sign-in", size: "phone", theme: "dark" },
+];
+
+const browser = await chromium.launch();
+const only = process.env.ONLY;
+for (const s of SHOTS) if (!only || s.name.includes(only)) await shoot(browser, s);
+await browser.close();
+console.log(`Saved ${SHOTS.length} screenshots to ${OUT}`);
