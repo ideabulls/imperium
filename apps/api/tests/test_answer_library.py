@@ -288,3 +288,61 @@ def test_missed_reuse_goes_to_bimad(lib: Library, monkeypatch: pytest.MonkeyPatc
     assert lib.ask(ACCOUNT_Q)["answer"] == ACCOUNT_A
     assert calls == ["ask.answer"]
     assert lib.sql("select count(*) from ai.approved_answers") == before + 1
+
+
+def _own(lib: Library, key: str, owner: str) -> str:
+    hat = str(lib.sql("select id::text from core.hats where key = $1", key))
+    r = lib.api.put(f"/api/v1/hats/{hat}/assignment", headers=h(lib.f), json={"owner_id": owner})
+    assert r.status_code == 200, r.text
+    return hat
+
+
+def test_who_does_what_reads_the_areas(lib: Library, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reported 2026-12-21: "Who is handling sales" and "Who handles marketing" became
+    knowledge gaps although the Areas screen says who holds sales."""
+    from app.modules.brain.ask import AIAnswer
+
+    sales = _own(lib, "sales", lib.abdul)
+    prompts: list[str] = []
+
+    async def fake(capability: str, system: str, prompt: str, *a: Any, **k: Any) -> Any:
+        prompts.append(prompt)
+        return gateway.AIResult(
+            AIAnswer(answered=True, answer="Abdul handles sales.", used_ids=[sales]), "m", 0, None
+        )
+
+    monkeypatch.setattr(gateway, "live", lambda: True)
+    monkeypatch.setattr(gateway, "run", fake)
+    for q in ("Who is handling sales", "Who handles marketing"):
+        assert lib.ask(q)["status"] == "pending"
+        assert '"name": "Business development and sales"' in prompts[-1]
+        assert '"owner": "Abdul"' in prompts[-1]
+    assert lib.sql("select count(*) from knowledge.gaps") == 0
+    d = lib.api.get("/api/v1/queue", headers=h(lib.f)).json()
+    d = next(x for x in d if x["body"]["question"] == "Who is handling sales")
+    assert d["rationale"] == "Based on: Business development and sales (Areas)"
+    lib.api.post(f"/api/v1/queue/{d['id']}/decide", headers=h(lib.f), json={"decision": "approve"})
+    mine = lib.api.get("/api/v1/ask/mine", headers=h(lib.jt)).json()
+    src = next(x for x in mine if x["question"] == "Who is handling sales")["sources"]
+    assert ["area", "Owner: Abdul"] in [[s["kind"], s["snippet"]] for s in src]
+    # asked again: the approved answer, no new AI call, until the area changes hands
+    assert lib.reused("Who is handling sales?")
+    _own(lib, "sales", lib.joy)
+    assert not lib.reused("Who is handling sales?")
+
+
+def test_an_answer_from_an_area_ends_when_its_owner_leaves(lib: Library) -> None:
+    hat = _own(lib, "events", lib.abdul)
+    lib.approve("When is the area for events reviewed?", "Abdul reviews it monthly.", [hat])
+    assert lib.reused("When is the area for events reviewed?")
+    lib.sql("update core.users set status = 'deactivated' where id = $1::uuid", lib.abdul)
+    assert not lib.reused("When is the area for events reviewed?")
+
+
+def test_areas_with_ai_off(lib: Library) -> None:
+    _own(lib, "sales", lib.abdul)
+    r = lib.ask("Who handles sales?")
+    assert r["mode"] == "search" and "Owner: Abdul" in r["answer"]
+    assert "Finance" not in r["answer"]
+    assert lib.ask("Who handles marketing?")["status"] == "no_answer"
+    assert lib.ask("What are our payment terms?")["status"] == "no_answer"

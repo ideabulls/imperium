@@ -126,7 +126,17 @@ async def _sources_unchanged(conn: asyncpg.Connection, answer_id: UUID) -> bool:
            union all
            select id from work.decisions
             where id = any($1::uuid[]) and status = 'active'
-              and coalesce(confirmed_at, created_at) <= $2""",
+              and coalesce(confirmed_at, created_at) <= $2
+           union all
+           select h.id from core.hats h
+            where h.id = any($1::uuid[]) and h.status = 'active'
+              and not exists (select 1 from audit.events e
+                               where e.record_type = 'hat' and e.record_id = h.id
+                                 and e.occurred_at > $2)
+              and not exists (select 1 from core.hat_assignments a
+                                join core.users u on u.id in (a.owner_id, a.backup_id)
+                               where a.hat_id = h.id and a.ends_on is null
+                                 and u.status = 'deactivated')""",
         list(ids),
         r["asked_at"],
     )
