@@ -11,7 +11,7 @@ import { fmtTime } from "@/lib/tasks";
 type Esc = { id: string; rule_key: string; subject_name: string | null; record_type: string | null; record_id: string | null; level: number; title: string; detail: string | null; opened_at: string; raised_at: string; resolved_at: string | null; resolution: string | null };
 
 const LEVEL: Record<number, string> = { 0: "L0 · reminder to the person", 1: "L1 · coordinator told", 2: "L2 · Bimad told", 3: "L3 · top of the brief" };
-const TONE: Record<number, string> = { 0: "bg-line text-muted", 1: "bg-warn/15 text-warn", 2: "bg-risk/10 text-risk", 3: "bg-risk text-white" };
+const TONE: Record<number, string> = { 0: "bg-line text-muted", 1: "bg-warn/15 text-warn", 2: "bg-risk/10 text-risk", 3: "bg-risk text-on-fill" };
 
 function Row({ e, founder, onDone }: { e: Esc; founder: boolean; onDone: () => void }) {
   const [note, setNote] = useState("");

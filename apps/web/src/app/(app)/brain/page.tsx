@@ -43,7 +43,7 @@ export default function BrainPage() {
       <p className="mb-3 text-sm text-muted">To share something with the team, use <Link href="/context" className="text-brand underline">Company Context</Link>.</p>
       <div className="mb-4 flex flex-wrap gap-2">
         {tabs.map(([k, l]) => (
-          <button key={k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-sm ${tab === k ? "bg-brand text-white" : "text-muted"}`}>{l}</button>
+          <button key={k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-sm ${tab === k ? "bg-brand text-brand-ink" : "text-muted"}`}>{l}</button>
         ))}
       </div>
       {draftFrom ? (

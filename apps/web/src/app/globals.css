@@ -1,22 +1,208 @@
 @import "tailwindcss";
 
-/* Imperium design tokens. One accent, calm neutrals, clear status colours. */
-@theme {
-  --color-ink: #14161a;
-  --color-muted: #5b6270;
-  --color-line: #e3e6eb;
-  --color-surface: #ffffff;
-  --color-canvas: #f6f7f9;
-  --color-brand: #1d4ed8;
-  --color-brand-ink: #ffffff;
-  --color-ok: #15803d;
-  --color-warn: #b45309;
-  --color-risk: #b91c1c;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+/* Dark mode follows a class on <html>, set before paint by the theme script
+   in app/layout.tsx (device setting by default, or the person's choice). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+  Imperium design tokens.
+  Names are shared by every screen: ink, muted, line, surface, canvas, brand,
+  ok, warn, risk. Their values change per theme below.
+  - brand (royal blue) = something you can act on
+  - ai (electric violet) = something Imperium wrote
+  - ok / warn / risk = status. The plain token is the readable text shade;
+    the -fill token is the bright shade for bars, dots and rings.
+*/
+:root {
+  --navy: #101b35;
+  --navy-2: #1a2950;
+  --canvas: #f5f7fc;
+  --surface: #ffffff;
+  --raised: #eef2fb;
+  --line: #e2e7f2;
+  --ink: #101b35;
+  --muted: #5b6478;
+  --brand: #3458e8;
+  --brand-ink: #ffffff;
+  --ai: #6a47e0;
+  --ai-fill: #7956f3;
+  --ok: #047857;
+  --ok-fill: #10b981;
+  --warn: #b45309;
+  --warn-fill: #f59e0b;
+  --risk: #dc2626;
+  --risk-fill: #ef4444;
+  --on-fill: #ffffff;
+  --shadow-color: 222 47% 14%;
+  --glow-a: rgb(52 88 232 / 0.09);
+  --glow-b: rgb(121 86 243 / 0.07);
+  color-scheme: light;
 }
 
-body {
-  background: var(--color-canvas);
-  color: var(--color-ink);
-  font-family: var(--font-sans);
+.dark {
+  --navy: #0b1224;
+  --navy-2: #121b33;
+  --canvas: #0b1224;
+  --surface: #121b33;
+  --raised: #1a2544;
+  --line: #26324f;
+  --ink: #e6ebf5;
+  --muted: #94a3c4;
+  --brand: #7c93ff;
+  --brand-ink: #0b1224;
+  --ai: #a78bfa;
+  --ai-fill: #8b6cf6;
+  --ok: #34d399;
+  --ok-fill: #10b981;
+  --warn: #fbbf24;
+  --warn-fill: #f59e0b;
+  --risk: #f87171;
+  --risk-fill: #ef4444;
+  --on-fill: #0b1224;
+  --shadow-color: 224 60% 3%;
+  --glow-a: rgb(52 88 232 / 0.16);
+  --glow-b: rgb(121 86 243 / 0.12);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-navy: var(--navy);
+  --color-navy-2: var(--navy-2);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
+  --color-ai: var(--ai);
+  --color-ai-fill: var(--ai-fill);
+  --color-ok: var(--ok);
+  --color-ok-fill: var(--ok-fill);
+  --color-warn: var(--warn);
+  --color-warn-fill: var(--warn-fill);
+  --color-risk: var(--risk);
+  --color-risk-fill: var(--risk-fill);
+  --color-on-fill: var(--on-fill);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-display: var(--font-jakarta), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+
+  --shadow-card: 0 1px 2px hsl(var(--shadow-color) / 0.05), 0 2px 8px -2px hsl(var(--shadow-color) / 0.06);
+  --shadow-lift: 0 2px 4px hsl(var(--shadow-color) / 0.06), 0 12px 28px -8px hsl(var(--shadow-color) / 0.16);
+  --shadow-pop: 0 4px 8px hsl(var(--shadow-color) / 0.08), 0 24px 48px -12px hsl(var(--shadow-color) / 0.28);
+
+  --animate-enter: enter 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-pop: pop 260ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+  --animate-sheet: sheet 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-shimmer: shimmer 1.4s linear infinite;
+  --animate-ai-pulse: ai-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes sheet {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+@keyframes ai-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background-color: var(--canvas);
+    background-image:
+      radial-gradient(1200px 480px at 10% -10%, var(--glow-a), transparent 60%),
+      radial-gradient(900px 420px at 100% -5%, var(--glow-b), transparent 55%);
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+  }
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
+  }
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  ::selection {
+    background: rgb(52 88 232 / 0.2);
+  }
+  input, textarea, select {
+    color: var(--ink);
+  }
+  input::placeholder, textarea::placeholder {
+    color: var(--muted);
+    opacity: 0.8;
+  }
+}
+
+/* Imperium's signature gradient. Only on AI surfaces and the mark. */
+@utility bg-imperium {
+  background-image: linear-gradient(135deg, #3458e8 0%, #7956f3 100%);
+}
+@utility text-imperium {
+  background-image: linear-gradient(135deg, #3458e8 0%, #7956f3 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+/* The deep executive panel used for the sidebar and hero blocks. */
+@utility bg-executive {
+  background-color: #101b35;
+  background-image:
+    radial-gradient(600px 300px at 0% 0%, rgb(52 88 232 / 0.22), transparent 60%),
+    radial-gradient(500px 260px at 100% 100%, rgb(121 86 243 / 0.18), transparent 60%);
+}
+/* A 1px gradient edge marking content written by Imperium. */
+@utility ai-edge {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(135deg, rgb(52 88 232 / 0.55), rgb(121 86 243 / 0.75)) border-box;
+}
+@utility skeleton {
+  background-image: linear-gradient(90deg, var(--raised) 0%, var(--line) 50%, var(--raised) 100%);
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
+  border-radius: 8px;
+}
+@utility striped-warn {
+  background-image: repeating-linear-gradient(-45deg, #b45309 0 10px, #a14a08 10px 20px);
+}
+
+/* Respect the device's reduce-motion setting everywhere. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -55,7 +55,7 @@ function Question({ item, disabled, onSaved }: { item: Item; disabled: boolean; 
           {options.map((o) => (
             <button key={o} type="button" disabled={disabled}
               onClick={() => { setValue(o); void save(o); }}
-              className={`rounded-md border px-3 py-1.5 text-sm ${value === o ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}>
+              className={`rounded-md border px-3 py-1.5 text-sm ${value === o ? "border-brand bg-brand text-brand-ink" : "border-line bg-surface"}`}>
               {o}
             </button>
           ))}
