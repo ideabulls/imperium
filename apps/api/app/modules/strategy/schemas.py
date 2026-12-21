@@ -52,7 +52,11 @@ class Challenge(BaseModel):
 
 
 class Evidence(BaseModel):
+    """`record` and `id` name the real record, so evidence can be traced later.
+    Both are empty when Claude cited a ref that was not in its evidence pack."""
+
     type: str = Field(min_length=1, max_length=40)
+    record: str | None = Field(default=None, max_length=40)
     id: str | None = Field(default=None, max_length=80)
     label: str = Field(min_length=1, max_length=300)
 
@@ -161,6 +165,10 @@ class Initiative(BaseModel):
     evidence: list[dict[str, str | None]] = Field(default_factory=list)
     decision_id: UUID | None = None
     source_draft_id: UUID | None = None
+    actual_benefit_amount: Decimal | None = None
+    actual_benefit_currency: str | None = None
+    actual_benefit_evidence: str | None = None
+    imperium_share: str | None = None
 
 
 class InitiativeDetail(Initiative):
@@ -171,3 +179,8 @@ class InitiativeDetail(Initiative):
 class StatusBody(BaseModel):
     action: Literal["pause", "resume", "stop", "succeed", "fail"]
     note: str | None = Field(default=None, max_length=4000)
+    # Asked when closing.
+    actual_benefit_amount: Decimal | None = Field(default=None, max_digits=16, decimal_places=2)
+    actual_benefit_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    actual_benefit_evidence: str | None = Field(default=None, max_length=2000)
+    imperium_share: Literal["none", "partly", "mainly"] | None = None

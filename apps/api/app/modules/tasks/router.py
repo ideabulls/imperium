@@ -79,8 +79,14 @@ class TaskEvent(BaseModel):
     created_at: datetime
 
 
+Helped = Literal["yes", "no", "too_early"]
+
+
 class TaskDetail(Task):
     events: list[TaskEvent]
+    # Founder only: a verdict on Imperium's recommendation, not on the person.
+    from_recommendation: bool = False
+    helped: Helped | None = None
 
 
 class TaskCreate(BaseModel):
@@ -118,6 +124,7 @@ Action = Literal[
     "reopen",
     "approve",
     "cancel",
+    "rate",
     "comment",
 ]
 
@@ -127,6 +134,8 @@ class ActionBody(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
     proof: str | None = Field(default=None, max_length=2000)
     blocked_by_user_id: UUID | None = None
+    # Did Imperium's recommendation help? Asked on verify and rate.
+    helped: Helped | None = None
 
 
 # action -> (who may do it, allowed from-states, to-state, required field)
@@ -141,6 +150,7 @@ RULES: dict[str, tuple[str, tuple[str, ...], str | None, str | None]] = {
     "reopen": ("founder", ("done",), "in_progress", "note"),
     "approve": ("founder", ("suggested",), None, None),
     "cancel": ("founder", ("suggested", "approved", *OPEN, "done"), "cancelled", "note"),
+    "rate": ("founder", ("verified",), None, None),
     "comment": ("involved", (), None, "note"),
 }
 
@@ -253,7 +263,7 @@ def _can_see(user: CurrentUser, t: asyncpg.Record) -> bool:
     )
 
 
-async def _detail(conn: asyncpg.Connection, task_id: UUID) -> TaskDetail:
+async def _detail(conn: asyncpg.Connection, task_id: UUID, user: CurrentUser) -> TaskDetail:
     r = await conn.fetchrow(_SELECT + " where t.id = $2", _today(), task_id)
     events = await conn.fetch(
         """select e.id, e.kind, u.full_name as actor_name, e.from_state::text as from_state,
@@ -262,7 +272,11 @@ async def _detail(conn: asyncpg.Connection, task_id: UUID) -> TaskDetail:
             where e.task_id = $1 order by e.created_at, e.id""",
         task_id,
     )
-    return TaskDetail(**_task(r).model_dump(), events=[TaskEvent(**dict(e)) for e in events])
+    out = TaskDetail(**_task(r).model_dump(), events=[TaskEvent(**dict(e)) for e in events])
+    if user.is_founder:
+        out.from_recommendation = r["source_draft_id"] is not None
+        out.helped = r["helped"]
+    return out
 
 
 # Reading ---------------------------------------------------------------------
@@ -428,7 +442,7 @@ async def get_task(task_id: UUID, user: SignedIn) -> TaskDetail:
         t = await _load(conn, task_id)
         if not _can_see(user, t):
             raise ApiError(404, "not_found", "No such task")
-        return await _detail(conn, task_id)
+        return await _detail(conn, task_id, user)
 
 
 # Writing ---------------------------------------------------------------------
@@ -477,7 +491,7 @@ async def create_task(body: TaskCreate, user: Founder, request: Request) -> Task
             r["id"],
             after=body.model_dump(mode="json"),
         )
-        return await _detail(conn, r["id"])
+        return await _detail(conn, r["id"], user)
 
 
 @router.patch("/{task_id}", response_model=TaskDetail)
@@ -525,7 +539,7 @@ async def edit_task(task_id: UUID, body: TaskPatch, user: Founder, request: Requ
                 pushback_reason=None,
             )
         if not sets:
-            return await _detail(conn, task_id)
+            return await _detail(conn, task_id, user)
         casts = {
             "priority": "::work.task_priority",
             "effort_size": "::work.effort_size",
@@ -572,7 +586,7 @@ async def edit_task(task_id: UUID, body: TaskPatch, user: Founder, request: Requ
         await write_audit(
             conn, user.actor(request), f"task.{kind}", "task", task_id, before=before, after=after
         )
-        return await _detail(conn, task_id)
+        return await _detail(conn, task_id, user)
 
 
 @router.post("/{task_id}/actions", response_model=TaskDetail)
@@ -602,6 +616,11 @@ async def act(task_id: UUID, body: ActionBody, user: SignedIn, request: Request)
         if needs and not (value and value.strip()):
             label = {"note": "a reason or note", "proof": "proof of what was done"}[needs]
             raise ApiError(422, "missing", f"Please give {label}")
+        rated = body.action in ("verify", "rate") and t["source_draft_id"] is not None
+        if rated and body.helped is None:
+            raise ApiError(422, "missing", "Did Imperium's recommendation help? Choose an answer")
+        if body.action == "rate" and not rated:
+            raise ApiError(409, "wrong_state", "This task did not come from a recommendation")
         if body.action == "approve":
             to_state = "assigned" if t["owner_id"] else "approved"
 
@@ -639,6 +658,8 @@ async def act(task_id: UUID, body: ActionBody, user: SignedIn, request: Request)
             sets["closed_reason"] = body.note
         elif a == "approve" and to_state == "assigned":
             sets.update(assigned_at="now()", ack_due_at=await _ack_due(conn, t["owner_id"]))
+        if rated:
+            sets["helped"] = body.helped
         if to_state:
             sets["state"] = to_state
         if sets:
@@ -653,6 +674,17 @@ async def act(task_id: UUID, body: ActionBody, user: SignedIn, request: Request)
             await conn.execute(
                 f"update work.tasks set {', '.join(parts)} where id = $1", task_id, *vals
             )
+        if a == "rate":  # kept out of the task history, which the owner reads
+            await write_audit(
+                conn,
+                user.actor(request),
+                "task.rate",
+                "task",
+                task_id,
+                before={"helped": t["helped"]},
+                after={"helped": body.helped},
+            )
+            return await _detail(conn, task_id, user)
         note = body.proof if a == "done" else body.note
         await _event(
             conn,
@@ -704,6 +736,7 @@ async def act(task_id: UUID, body: ActionBody, user: SignedIn, request: Request)
             "task",
             task_id,
             before={"state": t["state"]},
-            after={"state": to_state or t["state"], "note": note},
+            after={"state": to_state or t["state"], "note": note}
+            | ({"helped": body.helped} if rated else {}),
         )
-        return await _detail(conn, task_id)
+        return await _detail(conn, task_id, user)

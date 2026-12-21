@@ -189,6 +189,7 @@ def test_queue(api: TestClient, database: str, monkeypatch: pytest.MonkeyPatch) 
         json={
             "decision": "approve",
             "edited_body": {"user_id": hussain, "text": "List what the API rewrite would take"},
+            "mistake_type": "wrong_priority",
         },
     ).json()
     assert d["status"] == "edited_approved"

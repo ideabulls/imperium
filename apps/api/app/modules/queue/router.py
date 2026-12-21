@@ -35,10 +35,19 @@ class Draft(BaseModel):
     created_at: datetime
 
 
+Mistake = Literal[
+    "wrong_fact", "outdated_fact", "wrong_person", "wrong_priority", "not_useful", "wording"
+]
+
+
 class Decision(BaseModel):
     decision: Literal["approve", "reject"]
     edited_body: dict[str, Any] | None = None
+    # Why it was rejected (required) or edited (optional).
     reason: str | None = Field(default=None, max_length=1000)
+    # What was wrong; required whenever Bimad edits or rejects.
+    mistake_type: Mistake | None = None
+    repeats_mistake: bool = False
 
 
 class BatchBody(BaseModel):
@@ -94,7 +103,12 @@ async def _apply(
         from app.modules.dailylog.engine import create_suggested_task
 
         task_id, number = await create_suggested_task(
-            conn, UUID(str(body["user_id"])), str(body["title"]), by, body.get("due_on")
+            conn,
+            UUID(str(body["user_id"])),
+            str(body["title"]),
+            by,
+            body.get("due_on"),
+            draft_id=d["id"],
         )
         if body.get("log_id"):
             from app.modules.dailylog.engine import record_outcome
@@ -130,6 +144,12 @@ async def _decide(
         raise ApiError(404, "not_found", "No such draft")
     if d["status"] != "draft":
         raise ApiError(409, "decided", "This draft was already decided")
+    edited = body.edited_body if body.edited_body != d["body"] else None
+    corrected = body.decision == "reject" or edited is not None
+    if corrected and body.mistake_type is None:
+        raise ApiError(
+            422, "missing", "Choose what was wrong (reload the page if you don't see the choices)"
+        )
     if body.decision == "reject":
         if not (body.reason and body.reason.strip()):
             raise ApiError(422, "missing", "Please give a reason for rejecting")
@@ -143,17 +163,21 @@ async def _decide(
 
             await apply_rejection(conn, d["body"], body.reason)
     else:
-        status = "edited_approved" if body.edited_body else "approved"
-        await _apply(conn, d, body.edited_body or d["body"], user.id)
+        status = "edited_approved" if edited else "approved"
+        await _apply(conn, d, edited or d["body"], user.id)
     await conn.execute(
         """update ai.drafts set status = $2::ai.draft_status, edited_body = $3,
-                  reject_reason = $4, decided_by = $5, decided_at = now()
+                  reject_reason = $4, decided_by = $5, decided_at = now(),
+                  mistake_type = $6, repeats_mistake = $7, correction_note = $8
             where id = $1""",
         draft_id,
         status,
-        body.edited_body,
-        body.reason,
+        edited,
+        body.reason if body.decision == "reject" else None,
         user.id,
+        body.mistake_type if corrected else None,
+        corrected and body.repeats_mistake,
+        ((body.reason or "").strip() or None) if edited else None,
     )
     await write_audit(
         conn,
@@ -162,7 +186,11 @@ async def _decide(
         "draft",
         draft_id,
         before={"body": d["body"]},
-        after={"body": body.edited_body, "reason": body.reason},
+        after={
+            "body": edited,
+            "reason": body.reason,
+            "mistake_type": body.mistake_type if corrected else None,
+        },
     )
 
 

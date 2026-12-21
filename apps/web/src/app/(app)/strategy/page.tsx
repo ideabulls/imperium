@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
 import { Bar, type Signal } from "@/components/charts";
+import { ChoiceRow } from "@/components/choice-row";
 import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { Icon } from "@/components/icons";
 import { AiTag, Badge, Card, Empty, PageTitle, Skeleton, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
-import { CATEGORY, GROWTH, HEALTH, HEALTH_TONE, money, STATUS, type Initiative, type InitiativeDetail, type InitiativeMetric } from "@/lib/strategy";
+import { CATEGORY, GROWTH, HEALTH, HEALTH_TONE, money, SHARE, STATUS, type Initiative, type InitiativeDetail, type InitiativeMetric } from "@/lib/strategy";
 import { fmtDay, STATE_LABEL } from "@/lib/tasks";
 
 type Objective = { id: string; title: string };
@@ -162,20 +163,23 @@ function MetricRow({ m, canUpdate, onSaved }: { m: InitiativeMetric; canUpdate: 
   );
 }
 
+const NO_ACTUAL: { amount: string; currency: string; evidence: string; share: string | null } = { amount: "", currency: "NGN", evidence: "", share: null };
+
 function Detail({ id, founder, meId, onChanged }: { id: string; founder: boolean; meId: string; onChanged: () => void }) {
   const [d, setD] = useState<InitiativeDetail | null>(null);
   const [action, setAction] = useState<"stop" | "succeed" | "fail" | null>(null);
   const [note, setNote] = useState("");
+  const [actual, setActual] = useState(NO_ACTUAL);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(() => {
     api.get<InitiativeDetail>(`/strategy/initiatives/${id}`).then(setD).catch((e: Error) => setError(e.message));
   }, [id]);
   useEffect(reload, [reload]);
-  async function act(a: string, n?: string) {
+  async function act(a: string, extra: Record<string, unknown> = {}) {
     setError(null);
     try {
-      setD(await api.post<InitiativeDetail>(`/strategy/initiatives/${id}/status`, { action: a, note: n ?? null }));
-      setAction(null); setNote("");
+      setD(await api.post<InitiativeDetail>(`/strategy/initiatives/${id}/status`, { action: a, ...extra }));
+      setAction(null); setNote(""); setActual(NO_ACTUAL);
       onChanged();
     } catch (e) {
       setError((e as Error).message);
@@ -247,17 +251,41 @@ function Detail({ id, founder, meId, onChanged }: { id: string; founder: boolean
           <div className="grid gap-3 md:grid-cols-3">
             <List title="Risks" icon="shield" items={d.risks.map((r) => `${r.risk} (mitigation: ${r.mitigation})`)} />
             <List title="Assumptions" icon="layers" items={d.assumptions} />
-            <List title="Evidence" icon="archive" items={d.evidence.map((e) => `${e.label} (${e.type})`)} />
+            <List title="Evidence" icon="archive" items={d.evidence.map((e) => `${e.label} (${e.type}${e.record ? "" : ", source record not found"})`)} />
           </div>
         </>
       ) : null}
       {d.outcome_note ? <p className="text-ink"><span className="font-semibold">Outcome:</span> {d.outcome_note}</p> : null}
+      {founder && !open && d.imperium_share ? (
+        <p className="text-ink">
+          <span className="font-semibold">Actual benefit:</span> {money(d.actual_benefit_amount, d.actual_benefit_currency) ?? "Not recorded"}
+          {d.actual_benefit_evidence ? ` (${d.actual_benefit_evidence})` : ""} · <span className="font-semibold">From Imperium&apos;s advice:</span> {SHARE.find(([v]) => v === d.imperium_share)?.[1].toLowerCase()}
+        </p>
+      ) : null}
       <ErrorNote message={error} />
       {founder && open ? (
         action ? (
-          <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void act(action, note); }}>
+          <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void act(action, {
+            note,
+            imperium_share: actual.share,
+            actual_benefit_amount: actual.amount === "" ? null : actual.amount,
+            actual_benefit_currency: actual.amount === "" ? null : actual.currency,
+            actual_benefit_evidence: actual.evidence || null,
+          }); }}>
             <textarea required minLength={3} rows={3} value={note} onChange={(e) => setNote(e.target.value)} className={field} aria-label="Outcome note"
               placeholder="Outcome: what happened and what was learned. Open tasks stay on the board for you to decide." />
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="flex flex-col gap-1">Actual benefit (leave empty if not known)
+                <input type="number" step="0.01" value={actual.amount} onChange={(e) => setActual({ ...actual, amount: e.target.value })} className={`${field} w-44`} />
+              </label>
+              <label className="flex flex-col gap-1">Currency
+                <input required={actual.amount !== ""} pattern="[A-Z]{3}" title="Three letters, such as NGN" maxLength={3} value={actual.currency} onChange={(e) => setActual({ ...actual, currency: e.target.value.toUpperCase() })} className={`${field} w-20`} />
+              </label>
+              <label className="flex min-w-48 flex-1 flex-col gap-1">What shows it?
+                <input required={actual.amount !== ""} maxLength={2000} value={actual.evidence} onChange={(e) => setActual({ ...actual, evidence: e.target.value })} placeholder="Invoice, bank alert, signed contract" className={field} />
+              </label>
+            </div>
+            <ChoiceRow legend="How much of this result came from Imperium's advice?" options={SHARE} value={actual.share} onChange={(share) => setActual({ ...actual, share })} />
             <div className="flex gap-2">
               <Button type="submit" variant={action === "succeed" ? "primary" : "danger"}>
                 {action === "succeed" ? "Close as succeeded" : action === "fail" ? "Close as failed" : "Stop it"}

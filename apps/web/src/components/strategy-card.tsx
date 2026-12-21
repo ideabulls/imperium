@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { CorrectionFields, NO_CORRECTION, type Correction } from "@/components/correction-fields";
 import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { AiTag, Badge } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -42,7 +43,7 @@ function View({ p, name, objective }: { p: Proposal; name: (id: string) => strin
       <Section title="Why">{p.justification}</Section>
       {p.evidence.length ? (
         <Section title="Evidence">
-          <ul className="list-disc pl-5">{p.evidence.map((e, i) => <li key={i}>{e.label} <span className="text-muted">({e.type})</span></li>)}</ul>
+          <ul className="list-disc pl-5">{p.evidence.map((e, i) => <li key={i}>{e.label} <span className="text-muted">({e.type}{e.record ? "" : ", source record not found"})</span></li>)}</ul>
         </Section>
       ) : null}
       <div className="grid gap-2 sm:grid-cols-2">
@@ -182,6 +183,9 @@ export function StrategyCard({ d, onDone }: { d: StrategyDraft; onDone: () => vo
   const [p, setP] = useState<Proposal>(original);
   const [mode, setMode] = useState<"view" | "edit" | "reject">("view");
   const [reason, setReason] = useState("");
+  const [why, setWhy] = useState("");
+  const [fix, setFix] = useState<Correction>(NO_CORRECTION);
+  const changed = JSON.stringify(p) !== JSON.stringify(original);
   const [people, setPeople] = useState<Person[]>([]);
   const [objectives, setObjectives] = useState<Objective[]>([]);
   const [busy, setBusy] = useState(false);
@@ -213,12 +217,18 @@ export function StrategyCard({ d, onDone }: { d: StrategyDraft; onDone: () => vo
         <span className="font-medium text-ink">{d.title}</span>
       </p>
       {mode === "edit" ? (
-        <form onSubmit={(e) => { e.preventDefault(); void decide("approve", { edited_body: p }); }} className="flex flex-col gap-2">
+        <form onSubmit={(e) => { e.preventDefault(); void decide("approve", { edited_body: p, reason: why || null, ...fix }); }} className="flex flex-col gap-2">
           <Edit p={p} setP={setP} people={people} objectives={objectives} />
+          {changed ? (
+            <>
+              <CorrectionFields value={fix} onChange={setFix} />
+              <input value={why} onChange={(e) => setWhy(e.target.value)} maxLength={1000} className={field} aria-label="Why did you change it?" placeholder="Why did you change it? (optional)" />
+            </>
+          ) : null}
           <ErrorNote message={error} />
           <div className="flex gap-2">
             <Button type="submit" disabled={busy}>Approve edited</Button>
-            <Button type="button" variant="plain" onClick={() => { setP(original); setMode("view"); }}>Back</Button>
+            <Button type="button" variant="plain" onClick={() => { setP(original); setWhy(""); setFix(NO_CORRECTION); setMode("view"); }}>Back</Button>
           </div>
         </form>
       ) : (
@@ -227,12 +237,13 @@ export function StrategyCard({ d, onDone }: { d: StrategyDraft; onDone: () => vo
           {d.rationale ? <p className="mt-2 text-xs text-muted">Ranking and gaps: {d.rationale}</p> : null}
           <ErrorNote message={error} />
           {mode === "reject" ? (
-            <form className="mt-2 flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void decide("reject", { reason }); }}>
+            <form className="mt-2 flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void decide("reject", { reason, ...fix }); }}>
               <textarea aria-label="Why is it rejected?" rows={2} required value={reason} onChange={(e) => setReason(e.target.value)} className={field}
                 placeholder="Why is it rejected? Kept with the proposal for your records." />
+              <CorrectionFields value={fix} onChange={setFix} />
               <div className="flex gap-2">
                 <Button type="submit" variant="danger" disabled={busy}>Reject</Button>
-                <Button type="button" variant="plain" onClick={() => setMode("view")}>Back</Button>
+                <Button type="button" variant="plain" onClick={() => { setFix(NO_CORRECTION); setMode("view"); }}>Back</Button>
               </div>
             </form>
           ) : (

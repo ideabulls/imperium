@@ -704,15 +704,22 @@ async def _working_days_ahead(conn: asyncpg.Connection, start: date, n: int) -> 
 
 
 async def _task(
-    conn: asyncpg.Connection, owner: UUID, title: str, description: str, due: date, by: UUID | None
+    conn: asyncpg.Connection,
+    owner: UUID,
+    title: str,
+    description: str,
+    due: date,
+    by: UUID | None,
+    draft_id: UUID | None = None,
 ) -> UUID:
     from app.modules.tasks.router import _ack_due, _event, _notify
 
     ack = await _ack_due(conn, owner)
     r = await conn.fetchrow(
         """insert into work.tasks (title, description, owner_id, priority, due_on,
-               original_due_on, state, assigned_at, ack_due_at, created_by, source)
-           values ($1, $2, $3, 'normal', $4, $4, 'assigned', now(), $5, $6, 'ai')
+               original_due_on, state, assigned_at, ack_due_at, created_by, source,
+               source_draft_id)
+           values ($1, $2, $3, 'normal', $4, $4, 'assigned', now(), $5, $6, 'ai', $7)
            returning id, number""",
         title[:200],
         description[:4000],
@@ -720,6 +727,7 @@ async def _task(
         due,
         ack,
         by,
+        draft_id,
     )
     await _event(conn, r["id"], by, "created", None, "assigned")
     await _notify(conn, owner, "task.assigned", r["id"], f"New task #{r['number']}: {title}")
@@ -843,6 +851,12 @@ async def push_approved() -> str:
                     "Evidence and contacts: Imperium > Sales. No commitments without Bimad.",
                     await _working_days_ahead(conn, today, days),
                     founder,
+                    await conn.fetchval(
+                        """select id from ai.drafts where capability_key = 'sales.prospect'
+                              and record_id = $1 and status in ('approved', 'edited_approved')
+                            order by decided_at desc limit 1""",
+                        r["id"],
+                    ),
                 )
         await conn.execute(
             """insert into sales.crm_pushes (company_ids, status, inserted, duplicates, result,

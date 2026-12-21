@@ -39,7 +39,18 @@ select i.*, o.title as objective_title, l.full_name as lead_name,
   join core.users l on l.id = i.lead_id
 """
 
-_FOUNDER_ONLY = ("risks", "assumptions", "challenges", "evidence", "decision_id", "source_draft_id")
+_FOUNDER_ONLY = (
+    "risks",
+    "assumptions",
+    "challenges",
+    "evidence",
+    "decision_id",
+    "source_draft_id",
+    "actual_benefit_amount",
+    "actual_benefit_currency",
+    "actual_benefit_evidence",
+    "imperium_share",
+)
 
 
 def _visible(user: CurrentUser) -> str:
@@ -128,6 +139,24 @@ async def set_status(
     closing = to in ("stopped", "succeeded", "failed")
     if closing and not note:
         raise ApiError(422, "missing", "Write the outcome: what happened and what was learned")
+    proof = (body.actual_benefit_evidence or "").strip() or None
+    if closing and body.imperium_share is None:
+        raise ApiError(422, "missing", "Say how much of the result came from Imperium's advice")
+    if closing and body.actual_benefit_amount is not None:
+        if not body.actual_benefit_currency:
+            raise ApiError(422, "missing", "Give the currency of the actual benefit")
+        if not proof:
+            raise ApiError(422, "missing", "Say what shows the actual benefit")
+    actual = (
+        (
+            body.actual_benefit_amount,
+            body.actual_benefit_currency if body.actual_benefit_amount is not None else None,
+            proof,
+            body.imperium_share,
+        )
+        if closing
+        else (None, None, None, None)
+    )
     async with db.transaction() as conn:
         cur = await conn.fetchrow(
             "select status from work.initiatives where id = $1 for update", iid
@@ -142,13 +171,16 @@ async def set_status(
             """update work.initiatives set status = $2,
                       outcome_note = coalesce($3, outcome_note),
                       closed_at = case when $4 then now() end,
-                      closed_by = case when $4 then $5::uuid end
+                      closed_by = case when $4 then $5::uuid end,
+                      actual_benefit_amount = $6, actual_benefit_currency = $7,
+                      actual_benefit_evidence = $8, imperium_share = $9
                 where id = $1""",
             iid,
             to,
             note,
             closing,
             user.id,
+            *actual,
         )
         await write_audit(
             conn,
@@ -157,7 +189,13 @@ async def set_status(
             "initiative",
             iid,
             before={"status": cur["status"]},
-            after={"status": to, "note": note},
+            after={
+                "status": to,
+                "note": note,
+                "actual_benefit": f"{actual[1]} {actual[0]}" if actual[0] is not None else None,
+                "actual_benefit_evidence": actual[2],
+                "imperium_share": actual[3],
+            },
         )
         return await _detail(conn, iid, user)
 

@@ -14,6 +14,7 @@ type Person = { id: string; full_name: string };
 type Pending = { action: string; label: string; field: "note" | "proof"; prompt: string; danger?: boolean };
 
 const field = fieldClass;
+const HELPED: [string, string][] = [["yes", "Yes, it helped"], ["no", "No"], ["too_early", "Too early to say"]];
 
 export default function TaskPage() {
   const { id } = useParams<{ id: string }>();
@@ -68,7 +69,7 @@ export default function TaskPage() {
       asks.push({ action: "push_back", label: "Push back", field: "note", prompt: "Why can't you take this as written? Suggest a change." });
   }
   if (founder) {
-    if (s === "done") quick.push({ action: "verify", label: "Verify" });
+    if (s === "done" && !t.from_recommendation) quick.push({ action: "verify", label: "Verify" });
     if (s === "done") asks.push({ action: "reopen", label: "Reopen", field: "note", prompt: "What is missing?" });
     if (s === "blocked") quick.push({ action: "unblock", label: "Mark unblocked" });
     if (!["verified", "cancelled"].includes(s))
@@ -84,6 +85,7 @@ export default function TaskPage() {
     ["Due", `${fmtDay(t.due_on)}${t.slip_count ? ` (moved ${t.slip_count}×, first ${fmtDay(t.original_due_on)})` : ""}`],
     ["Priority", t.priority],
   ];
+  if (t.helped) facts.push(["Recommendation helped", HELPED.find(([v]) => v === t.helped)?.[1] ?? t.helped]);
   if (s === "assigned" && t.ack_due_at) facts.push(["Acknowledge by", fmtTime(t.ack_due_at)]);
 
   return (
@@ -115,6 +117,17 @@ export default function TaskPage() {
           {t.definition_of_done ? <p className="mt-3 text-sm"><span className="font-medium">Done means:</span> {t.definition_of_done}</p> : null}
           {t.description ? <p className="mt-2 whitespace-pre-line text-sm">{t.description}</p> : null}
 
+          {founder && t.from_recommendation && (s === "done" || (s === "verified" && (!t.helped || t.helped === "too_early"))) ? (
+            <div className="mt-4 rounded-xl border border-ai/20 bg-ai/[0.04] p-3">
+              <p className="text-sm font-medium text-ink">{s === "done" ? "Verify: did Imperium's recommendation help?" : "Did Imperium's recommendation help in the end?"}</p>
+              <p className="mb-2 text-xs text-muted">This judges the recommendation, not the person. Only you see the answer.</p>
+              <div className="flex flex-wrap gap-2">
+                {HELPED.filter(([v]) => s === "done" || v !== "too_early").map(([v, label]) => (
+                  <Button key={v} variant="plain" disabled={busy} onClick={() => run(s === "done" ? "verify" : "rate", { helped: v })}>{label}</Button>
+                ))}
+              </div>
+            </div>
+          ) : null}
           {quick.length || asks.length ? (
             <div className="mt-4 flex flex-wrap gap-2">
               {quick.map((q) => <Button key={q.action} disabled={busy} onClick={() => run(q.action)}>{q.label}</Button>)}

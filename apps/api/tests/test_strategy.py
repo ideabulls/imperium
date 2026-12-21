@@ -85,7 +85,7 @@ def test_strategy_approval_chain(
     r = api.post(
         f"/api/v1/queue/{q[0]['id']}/decide",
         headers=h(f),
-        json={"decision": "approve", "edited_body": fixed},
+        json={"decision": "approve", "edited_body": fixed, "mistake_type": "not_useful"},
     )
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "edited_approved"
@@ -152,7 +152,11 @@ def test_strategy_approval_chain(
     assert api.post(url, headers=h(f), json={"action": "pause"}).status_code == 409
     assert api.post(url, headers=h(f), json={"action": "resume"}).json()["status"] == "active"
     assert api.post(url, headers=h(f), json={"action": "stop"}).status_code == 422
-    r = api.post(url, headers=h(f), json={"action": "succeed", "note": "Two signed."}).json()
+    r = api.post(
+        url,
+        headers=h(f),
+        json={"action": "succeed", "note": "Two signed.", "imperium_share": "partly"},
+    ).json()
     assert r["status"] == "succeeded" and r["outcome_note"] == "Two signed."
     assert api.get("/api/v1/strategy/initiatives", headers=h(f)).json() == []
     assert len(api.get("/api/v1/strategy/initiatives?status=all", headers=h(f)).json()) == 1

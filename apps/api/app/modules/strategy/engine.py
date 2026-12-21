@@ -142,9 +142,15 @@ def _cut(v: Any, n: int = TEXT) -> str:
 async def evidence_pack(
     conn: asyncpg.Connection, day: date
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The facts Claude reads, plus ref maps (objective ref -> id)."""
+    """The facts Claude reads, plus ref maps: objective ref -> id, and every
+    ref -> (record type, id) so evidence stays traceable after this run."""
     since = day - timedelta(days=WINDOW_DAYS)
-    refs: dict[str, Any] = {"objectives": {}}
+    records: dict[str, tuple[str, UUID]] = {}
+    refs: dict[str, Any] = {"objectives": {}, "records": records}
+
+    def ref_for(ref: str, record: str, rid: UUID) -> str:
+        records[ref] = (record, rid)
+        return ref
 
     objectives = []
     for i, o in enumerate(
@@ -157,6 +163,7 @@ async def evidence_pack(
     ):
         ref = f"O{i}"
         refs["objectives"][ref] = o["id"]
+        ref_for(ref, "objective", o["id"])
         krs = await conn.fetch(
             """select title, start_value, current_value, target_value, unit, status
                  from work.key_results where objective_id = $1 order by sort_order""",
@@ -218,9 +225,12 @@ async def evidence_pack(
     ]
 
     initiatives = [
-        dict(r)
+        {
+            "ref": ref_for(r["ref"], "initiative", r["id"]),
+            **{k: v for k, v in r.items() if k not in ("id", "ref")},
+        }
         for r in await conn.fetch(
-            """select 'S-' || i.number as ref, i.title, i.category, i.status, i.health,
+            """select i.id, 'S-' || i.number as ref, i.title, i.category, i.status, i.health,
                       o.title as objective, u.full_name as lead, i.review_on::text,
                       i.ends_on::text,
                       (select count(*) from work.tasks t where t.initiative_id = i.id
@@ -233,7 +243,7 @@ async def evidence_pack(
 
     answers = [
         {
-            "ref": f"A{n}",
+            "ref": ref_for(f"A{n}", "checkin_item", r["id"]),
             "day": str(r["day"]),
             "person": r["full_name"],
             "question": r["prompt"],
@@ -241,7 +251,7 @@ async def evidence_pack(
         }
         for n, r in enumerate(
             await conn.fetch(
-                """select c.day, u.full_name, i.prompt, i.answer
+                """select i.id, c.day, u.full_name, i.prompt, i.answer
                      from work.checkin_items i join work.checkins c on c.id = i.checkin_id
                      join core.users u on u.id = c.user_id
                     where c.day >= $1 and i.answer is not null
@@ -256,7 +266,7 @@ async def evidence_pack(
 
     logs = [
         {
-            "ref": f"L{n}",
+            "ref": ref_for(f"L{n}", "daily_log", r["id"]),
             "founder_only": True,
             "day": str(r["day"]),
             "person": r["full_name"],
@@ -267,7 +277,7 @@ async def evidence_pack(
         }
         for n, r in enumerate(
             await conn.fetch(
-                """select l.day, u.full_name, l.did, l.blocked, l.need, l.learned
+                """select l.id, l.day, u.full_name, l.did, l.blocked, l.need, l.learned
                      from work.daily_logs l join core.users u on u.id = l.user_id
                     where l.day >= $1 and l.submitted_at is not null
                     order by l.day desc limit 80""",
@@ -279,7 +289,7 @@ async def evidence_pack(
 
     context = [
         {
-            "ref": f"C{n}",
+            "ref": ref_for(f"C{n}", "hub_post", r["id"]),
             "kind": r["kind"],
             "person": r["full_name"],
             "title": r["title"],
@@ -289,7 +299,7 @@ async def evidence_pack(
         }
         for n, r in enumerate(
             await conn.fetch(
-                """select p.kind, u.full_name, p.title, p.body, p.visibility, p.created_at
+                """select p.id, p.kind, u.full_name, p.title, p.body, p.visibility, p.created_at
                      from knowledge.hub_posts p join core.users u on u.id = p.author_id
                     where p.kind <> 'profile_update' and p.status <> 'archived'
                       and (p.created_at >= $1 or p.kind = 'strategic_input')
@@ -302,7 +312,7 @@ async def evidence_pack(
 
     tasks = [
         {
-            "ref": f"T{r['number']}",
+            "ref": ref_for(f"T{r['number']}", "task", r["id"]),
             "title": r["title"],
             "owner": r["owner"],
             "state": r["state"],
@@ -312,8 +322,8 @@ async def evidence_pack(
             "objective": r["objective"],
         }
         for r in await conn.fetch(
-            """select t.number, t.title, u.full_name as owner, t.state::text as state, t.due_on,
-                      t.slip_count, t.blocked_reason, o.title as objective
+            """select t.id, t.number, t.title, u.full_name as owner, t.state::text as state,
+                      t.due_on, t.slip_count, t.blocked_reason, o.title as objective
                  from work.tasks t left join core.users u on u.id = t.owner_id
                  left join work.objectives o on o.id = t.objective_id
                 where t.state not in ('verified', 'cancelled')
@@ -327,7 +337,7 @@ async def evidence_pack(
 
     meetings = [
         {
-            "ref": f"M{n}",
+            "ref": ref_for(f"M{n}", "meeting", r["id"]),
             "day": str(r["held_on"]),
             "title": r["title"],
             "kind": r["kind"],
@@ -336,7 +346,7 @@ async def evidence_pack(
         }
         for n, r in enumerate(
             await conn.fetch(
-                """select held_on, title, kind, counterpart, summary from work.meetings
+                """select id, held_on, title, kind, counterpart, summary from work.meetings
                     where held_on >= $1 order by held_on desc limit 30""",
                 since,
             ),
@@ -346,7 +356,7 @@ async def evidence_pack(
 
     companies = [
         {
-            "ref": f"Co{n}",
+            "ref": ref_for(f"Co{n}", "sales_company", r["id"]),
             "name": r["name"],
             "industry": r["industry"],
             "location": r["location"],
@@ -358,7 +368,7 @@ async def evidence_pack(
         }
         for n, r in enumerate(
             await conn.fetch(
-                """select c.name, c.industry, c.location, c.priority, c.combined, c.status,
+                """select c.id, c.name, c.industry, c.location, c.priority, c.combined, c.status,
                           c.next_action,
                           (select array_agg(e.claim) from (select claim from sales.evidence e
                              where e.company_id = c.id and e.kind = 'signal'
@@ -374,7 +384,7 @@ async def evidence_pack(
 
     decisions = [
         {
-            "ref": f"D{n}",
+            "ref": ref_for(f"D{n}", "decision", r["id"]),
             "day": str(r["decided_on"]),
             "title": r["title"],
             "decision": _cut(r["decision"], 300),
@@ -382,7 +392,7 @@ async def evidence_pack(
         }
         for n, r in enumerate(
             await conn.fetch(
-                """select decided_on, title, decision, reason from work.decisions
+                """select id, decided_on, title, decision, reason from work.decisions
                     where status = 'active' order by decided_on desc limit 30"""
             ),
             start=1,
@@ -390,10 +400,15 @@ async def evidence_pack(
     ]
 
     knowledge = [
-        {"ref": f"K{n}", "kind": r["kind"], "title": r["title"], "text": _cut(r["body"], 300)}
+        {
+            "ref": ref_for(f"K{n}", "knowledge_unit", r["id"]),
+            "kind": r["kind"],
+            "title": r["title"],
+            "text": _cut(r["body"], 300),
+        }
         for n, r in enumerate(
             await conn.fetch(
-                """select kind, title, body from knowledge.units where status = 'approved'
+                """select id, kind, title, body from knowledge.units where status = 'approved'
                     order by (kind = 'lesson') desc, curated_at desc nulls last limit 30"""
             ),
             start=1,
@@ -421,6 +436,14 @@ async def evidence_pack(
 # Turning Claude's answer into queue drafts ---------------------------------------
 
 
+def _evidence(e: AIEvidence, records: dict[str, tuple[str, UUID]]) -> dict[str, Any]:
+    """The refs are renumbered on every run, so save the record they stand for."""
+    record, rid = records.get(e.ref.strip().strip("[]#"), (None, None))
+    if record is None:
+        log.info("strategy.unknown_evidence", ref=e.ref)
+    return {"type": e.type, "record": record, "id": str(rid) if rid else None, "label": e.label}
+
+
 def to_body(p: AIProposal, refs: dict[str, Any], staff: dict[str, UUID]) -> dict[str, Any] | None:
     """Map names and refs to ids and check the result against the approval rules.
     Returns None (and logs why) when the proposal cannot be used."""
@@ -442,7 +465,7 @@ def to_body(p: AIProposal, refs: dict[str, Any], staff: dict[str, UUID]) -> dict
         else None,
         "new_objective": None,
         "justification": p.justification,
-        "evidence": [e.model_dump() | {"id": e.ref} for e in p.evidence],
+        "evidence": [_evidence(e, refs["records"]) for e in p.evidence],
         "benefit": p.benefit.model_dump(),
         "cost": p.cost.model_dump(),
         "risks": [r.model_dump() for r in p.risks[:3]],
@@ -470,8 +493,6 @@ def to_body(p: AIProposal, refs: dict[str, Any], staff: dict[str, UUID]) -> dict
             log.info("strategy.dropped", title=p.title, reason="no objective")
             return None
         body["new_objective"] = {"title": p.new_objective_title}
-    for e in body["evidence"]:
-        e.pop("ref", None)
     for m in (body["benefit"], body["cost"]):
         if m.get("currency"):
             m["currency"] = str(m["currency"]).upper()[:3]
