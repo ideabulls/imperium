@@ -77,6 +77,18 @@ const STAGES = {
     { name: "08-context-desktop-dark", who: "staff", path: "/context", size: "desktop", theme: "dark", prefs: { "imperium.nav.compact": "0" } },
     { name: "09-dailylog-desktop-light", who: "staff", path: "/logs", size: "desktop", theme: "light", full: true, prefs: { "imperium.nav.compact": "0" } },
   ],
+  4: [
+    { name: "01-strategy-desktop-light-full", who: "founder", path: "/strategy?id=i4", size: "desktop", theme: "light", full: true, prefs: { "imperium.nav.compact": "0" } },
+    { name: "02-strategy-desktop-dark", who: "founder", path: "/strategy", size: "desktop", theme: "dark", prefs: { "imperium.nav.compact": "0" } },
+    { name: "03-strategy-ask-phone-light", who: "founder", path: "/strategy", size: "phone", theme: "light", act: (p) => p.getByRole("button", { name: "Test an idea" }).click() },
+    { name: "04-strategy-phone-dark-full", who: "founder", path: "/strategy?id=i4", size: "phone", theme: "dark", full: true },
+    { name: "05-brain-ask-desktop-light", who: "founder", path: "/brain", size: "desktop", theme: "light", full: true, prefs: { "imperium.nav.compact": "0" } },
+    { name: "06-brain-ask-desktop-dark", who: "founder", path: "/brain", size: "desktop", theme: "dark", prefs: { "imperium.nav.compact": "0" } },
+    { name: "07-brain-knowledge-desktop-light", who: "founder", path: "/brain", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "0" },
+      act: (p) => p.getByRole("tab", { name: "Knowledge" }).click() },
+    { name: "08-brain-phone-light-full", who: "founder", path: "/brain", size: "phone", theme: "light", full: true },
+    { name: "09-objectives-desktop-dark", who: "founder", path: "/objectives", size: "desktop", theme: "dark", prefs: { "imperium.nav.compact": "0" } },
+  ],
 };
 const SHOTS = STAGES[process.env.STAGE ?? "2"];
 

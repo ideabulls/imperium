@@ -142,6 +142,42 @@ const posts = [
     author_id: "u-abdul", author_name: "Abdul Bello", status: "open", visibility: "everyone", unit_count: 1, created_at: iso(9, 15), comments: [], files: [] },
 ];
 
+
+const detail4 = {
+  ...initiatives[1], justification: "Average collection time is 58 days. Three clients pay late every month, which squeezes cash for site materials.",
+  benefit_basis: "Cash released from 4 slow accounts", cost_amount: "150000", cost_currency: "NGN", cost_staff_days: "4", cost_basis: "Staff time for weekly calls",
+  contributor_names: ["Abdul"],
+  risks: [{ risk: "Clients push back on firmer terms", mitigation: "Offer a 2% early-payment discount" }],
+  assumptions: ["Late payers are slow, not unable to pay"],
+  challenges: [{ assumption: "Weekly reminders alone will cut collection time", evidence: "Kano Logistics ignored 5 reminders in November.", alternative: "Escalate to their finance director after 2 reminders." }],
+  evidence: [{ type: "task", id: null, label: "#41 Wuse invoice follow-up" }],
+  metrics: [
+    { id: "m1", title: "Average days to collect", unit: "days", start_value: 58, current_value: 47, target_value: 30, status: "at_risk" },
+    { id: "m2", title: "Clients on new terms", unit: "clients", start_value: 0, current_value: 3, target_value: 4, status: "on_track" },
+  ],
+  tasks: [
+    { id: "t1", number: 41, title: "Send Wuse invoice reminder to Kano Logistics", owner_name: "Queen Okafor", state: "in_progress", due_on: today, overdue: false },
+    { id: "t5", number: 39, title: "Draft new payment terms letter", owner_name: "Abdul Bello", state: "blocked", due_on: "2026-12-18", overdue: true },
+  ],
+};
+const questions = [
+  { id: "aq1", question: "What do I need to bring to a ministry visit?", status: "answered", mode: "library", created_at: iso(9, 10),
+    answer: "Bring the company registration certificate, two passport photos, the signed cover letter and the receipt for the processing fee.",
+    sources: [{ kind: "knowledge", id: "ku1", title: "Ministry visit checklist", snippet: "" }] },
+  { id: "aq2", question: "How long does customs clearance take at Apapa now?", status: "pending", mode: "ai", created_at: iso(10, 20), answer: null, sources: [] },
+  { id: "aq3", question: "Who approves petty cash above NGN 50,000?", status: "answered", mode: "ai", created_at: "2026-12-18T14:00:00Z",
+    answer: "Bimad approves any petty cash above NGN 50,000. Queen records it in the expense sheet the same day.",
+    sources: [{ kind: "decision", id: "dc1", title: "Petty cash limits (Nov 2026)", snippet: "" }, { kind: "knowledge", id: "ku2", title: "Expense recording", snippet: "" }] },
+];
+const unit = (id, kind, title, body, extra = {}) => ({ id, kind, title, body, what_happened: null, do_next_time: null, tags: [], status: "approved",
+  proposed_by_name: "Queen Okafor", curated_by_name: "Joy", reject_reason: null, source_post_id: null, updated_at: "2026-12-15T10:00:00Z", ...extra });
+const knowledge = [
+  unit("ku1", "procedure", "Ministry visit checklist", "Registration certificate, two passport photos, signed cover letter, fee receipt.", { tags: ["government"] }),
+  unit("ku3", "lesson", "Customs wants stamped originals", "Apapa customs now refuses scanned invoices.", { what_happened: "A shipment waited 2 extra days in December.", do_next_time: "Carry stamped originals and plan one extra day.", tags: ["logistics"] }),
+  unit("ku2", "policy", "Expense recording", "Every expense is recorded in the expense sheet on the day it is paid.", { proposed_by_name: "Bimad Founder" }),
+  unit("ku4", "contact", "Kano Logistics finance", "Invoices go to Mr Sule in finance; Mrs Adeyemi moved to procurement.", { proposed_by_name: "Abdul Bello" }),
+];
+
 export function fixturesFor(who) {
   const common = {
     "/auth/me": who === "founder" ? founder : staff,
@@ -150,7 +186,9 @@ export function fixturesFor(who) {
   };
   if (who === "founder") {
     return { ...common, "/radar": radar, "/checkins/overview": overview, "/strategy/initiatives": initiatives, "/objectives": objectives,
-      "/sales/summary": sales, "/queue": queue, "/brief": brief };
+      "/sales/summary": sales, "/queue": queue, "/brief": brief,
+      "/strategy/initiatives/i4": detail4, "/ask/mine": questions, "/knowledge": knowledge, "/knowledge/gaps/open": [
+        { id: "g1", question: "What is our policy on client site visits at weekends?", raised_by_name: "Abdul Bello", status: "open", created_at: iso(11, 0) }] };
   }
   return {
     ...common,
