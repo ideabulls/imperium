@@ -24,12 +24,17 @@ CAPABILITIES: dict[str, int] = {
     "report.weekly": 1,
     "sales.discover": 1,
     "sales.research": 1,
+    # Strategic Advisory Panel: phase 1 because every proposal waits for Bimad (2026-12-21).
+    "strategy.propose": 1,
 }
 
 # Web search is billed per search on top of tokens (USD 10 per 1,000).
 SEARCH_USD_MICROS = 10_000
 # Capabilities with their own monthly sub-cap inside the total cap: prefix -> setting.
-SUB_CAPS: dict[str, tuple[str, float]] = {"sales.": ("sales_intel_monthly_cap_usd", 35.0)}
+SUB_CAPS: dict[str, tuple[str, float]] = {
+    "sales.": ("sales_intel_monthly_cap_usd", 35.0),
+    "strategy.": ("strategy_monthly_cap_usd", 15.0),
+}
 
 # USD micros per token (input, output). Unknown models are priced as Opus.
 PRICES: dict[str, tuple[float, float]] = {

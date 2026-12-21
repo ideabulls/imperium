@@ -172,3 +172,160 @@ def test_strategic_inputs(api: TestClient) -> None:
         ).status_code
         == 422
     )
+
+
+def _ai_answer(objective_ref: str) -> Any:
+    from app.modules.strategy.engine import AIStrategies
+
+    def prop(title: str, lead: str, owner: str) -> dict[str, Any]:
+        return {
+            "title": title,
+            "category": "revenue_improvement",
+            "objective_ref": objective_ref,
+            "new_objective_title": None,
+            "justification": "Hotels pay faster than schools.",
+            "evidence": [{"type": "context", "ref": "C1", "label": "Bimad's input on hotels"}],
+            "benefit": {"amount": 5000000, "currency": "ngn", "basis": "2 accounts"},
+            "cost": {
+                "amount": None,
+                "currency": None,
+                "basis": "No cost data yet",
+                "staff_days": 6,
+            },
+            "risks": [{"risk": "Slow approvals", "mitigation": "Pilot first"}],
+            "assumptions": ["Hotels need our service"],
+            "challenges": [],
+            "lead": lead,
+            "contributors": ["Queen"],
+            "tasks": [
+                {
+                    "title": "Call three hotels",
+                    "owner": owner,
+                    "due_on": "2027-01-13",
+                    "definition_of_done": "Notes in Context",
+                    "effort_size": "small",
+                }
+            ],
+            "starts_on": "2027-01-11",
+            "review_on": "2027-01-25",
+            "ends_on": "2027-02-26",
+            "metrics": [
+                {"title": "Hotel meetings held", "unit": "meetings", "baseline": 0, "target": 3}
+            ],
+            "rank_reason": "High margin, low cost.",
+        }
+
+    return AIStrategies.model_validate(
+        {
+            "proposals": [
+                prop("Hotel pilot", "Abdul", "Abdul"),
+                prop("Ghost plan", "Nobody Known", "Abdul"),  # unknown person: dropped
+                prop("Third", "Queen", "Queen"),
+                prop("Fourth beyond the limit", "Queen", "Queen"),
+            ],
+            "note": "No cost figures in Imperium yet.",
+        }
+    )
+
+
+def test_ask_for_strategies(
+    api: TestClient, database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.ai import gateway
+
+    at(monkeypatch, "2027-01-09T09:00:00")
+    f = founder_session(api)["access_token"]
+    staff(api, f, "Abdul")
+    staff(api, f, "Queen", is_coordinator=True)
+    _, at_ = staff(api, f, "Joy")
+
+    # No objectives yet: Bimad is told, nothing is drafted, no AI call.
+    calls: list[str] = []
+
+    async def fake_run(cap: str, system: str, prompt: str, schema: Any, **_: Any) -> Any:
+        calls.append(prompt)
+        return gateway.AIResult(_ai_answer("O1"), "claude-opus-5-5", 400000, None)
+
+    monkeypatch.setattr(gateway, "run", fake_run)
+    assert api.post("/api/v1/strategy/ask", headers=h(at_), json={}).status_code == 403
+    assert api.post("/api/v1/strategy/ask", headers=h(f), json={}).status_code == 202
+    assert calls == []
+    fn = [n["title"] for n in api.get("/api/v1/notifications", headers=h(f)).json()["items"]]
+    assert any("No active objectives" in t for t in fn)
+
+    api.post("/api/v1/objectives", headers=h(f), json={"title": "Grow hotel revenue"})
+    api.post(
+        "/api/v1/hub",
+        headers=h(f),
+        json={"kind": "strategic_input", "body": "Hotels pay faster than schools."},
+    )
+    api.post(
+        "/api/v1/hub",
+        headers=h(at_),
+        json={"kind": "profile_update", "body": "I also run events."},
+    )
+    r = api.post("/api/v1/strategy/ask", headers=h(f), json={"category": "revenue_improvement"})
+    assert r.status_code == 202, r.text
+    assert len(calls) == 1
+    pack = json.loads(calls[0].split("Evidence pack as JSON:\n", 1)[1])
+    kinds = [c["kind"] for c in pack["company_context_and_bimad_inputs"]]
+    assert "strategic_input" in kinds and "profile_update" not in kinds
+    assert pack["objectives"][0]["ref"] == "O1"
+    assert {p["name"] for p in pack["people"]} == {"Abdul", "Queen", "Joy"}
+    assert "Focus on the category revenue_improvement" in calls[0]
+    assert "at most 3 strategies" in calls[0]
+
+    # 3 allowed, 1 of them dropped (unknown person): 2 drafts, high risk.
+    q = [
+        d
+        for d in api.get("/api/v1/queue", headers=h(f)).json()
+        if d["capability_key"] == "strategy.propose"
+    ]
+    assert sorted(d["title"] for d in q) == ["Strategy: Hotel pilot", "Strategy: Third"]
+    assert all(d["risk"] == "high" for d in q)
+    hotel = next(d for d in q if d["title"].endswith("Hotel pilot"))
+    assert hotel["body"]["benefit"]["currency"] == "NGN"
+    assert "No cost figures" in hotel["rationale"]
+    fn = [n["title"] for n in api.get("/api/v1/notifications", headers=h(f)).json()["items"]]
+    assert any("2 strategy proposal(s) are waiting" in t and "1 dropped" in t for t in fn)
+
+    # Approving the AI draft runs the same chain as before.
+    r = api.post(f"/api/v1/queue/{hotel['id']}/decide", headers=h(f), json={"decision": "approve"})
+    assert r.status_code == 200, r.text
+    assert len(api.get("/api/v1/strategy/initiatives", headers=h(f)).json()) == 1
+
+    # Test an idea: exactly one proposal.
+    r = api.post(
+        "/api/v1/strategy/test-idea",
+        headers=h(f),
+        json={"idea": "We should only sell to schools this quarter."},
+    )
+    assert r.status_code == 202
+    assert "Return exactly 1 proposal" in calls[-1] and "only sell to schools" in calls[-1]
+    tested = [
+        d
+        for d in api.get("/api/v1/queue", headers=h(f)).json()
+        if d["title"].startswith("Idea tested:")
+    ]
+    assert len(tested) == 1
+
+
+def test_strategy_has_its_own_cap(api: TestClient, database: str) -> None:
+    import asyncio
+
+    from app.ai import gateway
+    from app.core import db
+
+    assert gateway.CAPABILITIES["strategy.propose"] == 1  # every output waits for Bimad
+    assert gateway.SUB_CAPS["strategy."] == ("strategy_monthly_cap_usd", 15.0)
+
+    async def go() -> Any:
+        app_pool = db._pool
+        await db.open_pool(database)
+        try:
+            return await gateway.sub_cap_left_usd("strategy.propose")
+        finally:
+            await db.close_pool()
+            db._pool = app_pool
+
+    assert asyncio.run(go()) == 15.0

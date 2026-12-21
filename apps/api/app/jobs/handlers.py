@@ -317,7 +317,14 @@ async def sales_push(payload: dict[str, Any]) -> str:
     return await push_approved()
 
 
+async def strategy_propose(payload: dict[str, Any]) -> str:
+    from app.modules.strategy.engine import job
+
+    return await job(payload)
+
+
 HANDLERS: dict[str, Handler] = {
+    "strategy.propose": strategy_propose,
     "sales.research": sales_research,
     "sales.research_one": sales_research_one,
     "sales.discover": sales_discover,

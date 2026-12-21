@@ -8,13 +8,15 @@ from typing import Any
 from uuid import UUID
 
 import asyncpg
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, BackgroundTasks, Request
+from pydantic import BaseModel, Field
 
 from app.core import clock, db
 from app.core.audit import write_audit
 from app.core.errors import ApiError
 from app.core.security import CurrentUser, Founder, SignedIn
 from app.modules.strategy.schemas import (
+    Category,
     Initiative,
     InitiativeDetail,
     InitiativeMetric,
@@ -158,3 +160,64 @@ async def set_status(
             after={"status": to, "note": note},
         )
         return await _detail(conn, iid, user)
+
+
+# Asking Imperium -----------------------------------------------------------------
+
+
+class AskBody(BaseModel):
+    objective_id: UUID | None = None
+    category: Category | None = None
+
+
+class IdeaBody(BaseModel):
+    idea: str = Field(min_length=10, max_length=4000)
+
+
+class Requested(BaseModel):
+    status: str
+    message: str
+
+
+async def _enqueue(
+    payload: dict[str, Any], user: CurrentUser, request: Request, tasks: BackgroundTasks
+) -> Requested:
+    from app.jobs.runner import run_jobs
+
+    async with db.transaction() as conn:
+        busy = await conn.fetchval(
+            """select 1 from ops.jobs where kind = 'strategy.propose'
+                and status in ('queued', 'running')
+                and created_at > now() - interval '30 minutes'"""
+        )
+        if busy:
+            raise ApiError(409, "running", "A strategy review is already running")
+        jid = await conn.fetchval(
+            """insert into ops.jobs (kind, payload, max_attempts)
+               values ('strategy.propose', $1, 1) returning id""",
+            payload,
+        )
+        await write_audit(
+            conn, user.actor(request), "strategy.requested", "job", jid, after=payload
+        )
+    tasks.add_task(run_jobs, 300)
+    return Requested(
+        status="started",
+        message="Imperium is reviewing the evidence. Proposals arrive in your queue in a few "
+        "minutes, and you will get a notification.",
+    )
+
+
+@router.post("/ask", response_model=Requested, status_code=202)
+async def ask(body: AskBody, user: Founder, request: Request, tasks: BackgroundTasks) -> Requested:
+    """Ask for strategies now, optionally focused on one objective or category."""
+    payload = {k: str(v) for k, v in body.model_dump().items() if v is not None}
+    return await _enqueue(payload, user, request, tasks)
+
+
+@router.post("/test-idea", response_model=Requested, status_code=202)
+async def test_idea(
+    body: IdeaBody, user: Founder, request: Request, tasks: BackgroundTasks
+) -> Requested:
+    """Bimad's idea or assumption: built into a strategy, or challenged with evidence."""
+    return await _enqueue({"idea": body.idea.strip()}, user, request, tasks)
