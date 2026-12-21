@@ -41,6 +41,7 @@ Kind = Literal[
     "lesson",
     "question",
     "profile_update",
+    "strategic_input",
 ]
 Visibility = Literal["everyone", "bimad"]
 
@@ -228,7 +229,15 @@ async def create_post(body: PostBody, user: SignedIn, request: Request) -> Post:
     profile_update = body.kind == "profile_update"
     if profile_update and user.is_founder:
         raise ApiError(422, "invalid", "Bimad edits profiles directly on the People screen")
-    visibility = "bimad" if profile_update else "everyone" if user.is_founder else body.visibility
+    if body.kind == "strategic_input" and not user.is_founder:
+        raise ApiError(422, "invalid", "Strategic inputs are Bimad's own notes")
+    visibility = (
+        "bimad"
+        if profile_update or body.kind == "strategic_input"
+        else "everyone"
+        if user.is_founder
+        else body.visibility
+    )
     private = visibility == "bimad"
     async with db.transaction() as conn:
         pid = await conn.fetchval(
