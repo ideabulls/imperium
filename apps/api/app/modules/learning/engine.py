@@ -12,7 +12,7 @@ import asyncpg
 
 from app.core import clock, db
 from app.modules.dailylog.engine import is_nothing
-from app.modules.learning import memory
+from app.modules.learning import memory, recall
 
 ROLLING_DAYS = 30
 MIN_COMPARABLE = 5
@@ -117,7 +117,7 @@ def _main_text(body: dict[str, Any] | None) -> str:
     return _cut(b.get("answer") or b.get("text") or b.get("title") or b.get("question"))
 
 
-def _change(d: asyncpg.Record) -> str:
+def change_of(d: asyncpg.Record) -> str:
     """The old and new text, or the fields that changed in a strategy."""
     old, new = d["body"] or {}, d["edited_body"]
     if new is None:
@@ -142,7 +142,7 @@ def _correction(d: asyncpg.Record) -> Line:
     who = f" for {d['full_name']}" if d["full_name"] else ""
     kind = MISTAKE.get(d["mistake_type"] or "", "type of mistake not recorded")
     why = f". {d['reason']}" if d["reason"] else ""
-    return _line(f"{done}: {d['title']}{who} ({kind}){why}", _change(d))
+    return _line(f"{done}: {d['title']}{who} ({kind}){why}", change_of(d))
 
 
 async def _knowledge_used(conn: asyncpg.Connection, a: datetime, b: datetime) -> list[Line]:
@@ -188,6 +188,23 @@ async def _knowledge_used(conn: asyncpg.Connection, a: datetime, b: datetime) ->
             ),
         )
         for s in strategies
+    ]
+    proposals = await conn.fetch(
+        """select d.title, d.body, d.edited_body, d.used_ids, u.full_name
+             from ai.drafts d left join core.users u on u.id = d.subject_user_id
+            where d.used_ids <> '{}' and d.status in ('approved', 'edited_approved')
+              and d.decided_at >= $1 and d.decided_at < $2 order by d.decided_at""",
+        a,
+        b,
+    )
+    uses += [
+        (
+            f"{p['title']} for {p['full_name']}: "
+            + _cut(_main_text(p["edited_body"] or p["body"]), 200),
+            None,
+            list(p["used_ids"]),
+        )
+        for p in proposals
     ]
     every = list({i for _, _, ids in uses for i in ids})
     titles = {
@@ -360,6 +377,11 @@ async def _corrections(conn: asyncpg.Connection, b: datetime) -> dict[str, Any]:
     rows = await conn.fetch(
         """select d.id, d.title, d.capability_key, d.status::text as status, d.body,
                   d.edited_body, d.mistake_type, d.repeats_mistake,
+                  exists (select 1 from ai.drafts p
+                           where p.id = any(d.read_corrections)
+                             and p.capability_key = d.capability_key
+                             and p.subject_user_id is not distinct from d.subject_user_id
+                             and p.mistake_type <> 'wording') as had_read,
                   coalesce(d.reject_reason, d.correction_note) as reason, u.full_name
              from ai.drafts d left join core.users u on u.id = d.subject_user_id
             where d.status in ('approved', 'edited_approved', 'rejected')
@@ -376,10 +398,20 @@ async def _corrections(conn: asyncpg.Connection, b: datetime) -> dict[str, Any]:
     repeats = [r for r in rows if r["repeats_mistake"] and r["mistake_type"] != "wording"]
     n = len(rows)
     good = n - len(repeats)
+    begins = await recall.start_date(conn)
+    if _midnight(begins) >= b:
+        reading = f"Imperium starts reading past corrections on {begins:%d %b %Y}."
+    else:
+        read = [r for r in rows if r["had_read"]]
+        again = sum(r in repeats for r in read)
+        reading = (
+            f"In {len(read)} of them Imperium had read the earlier correction, "
+            f"and {again} of those repeated it."
+        )
     return _measure(
         f"{good} of {n}",
         f"{n} comparable situations in {ROLLING_DAYS} days, {len(repeats)} repeated a mistake. "
-        "Imperium does not read past corrections yet, so this is the starting point.",
+        + reading,
         round(100 * good / n, 1) if n else None,
         [_correction(r) for r in repeats],
         need=f"{n} of {MIN_COMPARABLE} comparable situations so far"

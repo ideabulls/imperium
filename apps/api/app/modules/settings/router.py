@@ -1,6 +1,7 @@
 """Settings Bimad can change: escalation thresholds, KPI targets, the AI
 model and effort, and the phase (with a reason, kept in phase_changes)."""
 
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -22,6 +23,7 @@ EDITABLE = (
     "ai_model",
     "ai_effort",
     "brief_reruns_per_day",
+    "corrections_from",
 )
 MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
 EFFORTS = ("low", "medium", "high")
@@ -68,6 +70,11 @@ def _validate(key: str, v: Any) -> Any:
         if not isinstance(v, int) or not 0 <= v <= 10:
             raise bad
         return v
+    if key == "corrections_from":
+        try:
+            return date.fromisoformat(v).isoformat()
+        except (TypeError, ValueError):
+            raise bad from None
     raise ApiError(404, "not_found", "That setting can't be changed here")
 
 

@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from app.ai import gateway
 from app.core import db
 from app.modules.dailylog.engine import last_log
+from app.modules.learning import recall
 
 log = structlog.get_logger()
 
@@ -75,6 +76,16 @@ class AIBrief(BaseModel):
     headline: str
     sections: list[BriefSection]
     proposals: list[Proposal] = Field(default_factory=list)
+
+
+class InformedProposal(Proposal):
+    used: list[str] = Field(description="Refs of the knowledge and decisions it relies on")
+
+
+class InformedBrief(AIBrief):
+    """The brief once Imperium also reads past corrections and approved knowledge."""
+
+    proposals: list[InformedProposal] = Field(default_factory=list)  # type: ignore[assignment]
 
 
 SYSTEM = """You are Imperium, the chief of staff for Bimad, founder and CEO of Afroshine \
@@ -438,15 +449,18 @@ async def run_analysis(day: date) -> str:
             day,
         )
         facts = await collect(conn, day)
+        memory = await recall.for_brief(conn, day, facts)
+        if memory:
+            facts |= memory.facts
     rules = rules_sections(facts)
     mode, headline, sections, note, cost = "rules", None, rules, None, 0
     proposals: list[Proposal] = []
     try:
         res = await gateway.run(
             "analysis.daily",
-            SYSTEM,
+            SYSTEM + recall.BRIEF_RULES if memory else SYSTEM,
             "Today's facts as JSON:\n" + json.dumps(facts, default=str, ensure_ascii=False),
-            AIBrief,
+            InformedBrief if memory else AIBrief,
         )
         brief: AIBrief = res.parsed
         mode, headline, cost = "ai", brief.headline, res.cost_usd_micros
@@ -502,16 +516,22 @@ async def run_analysis(day: date) -> str:
             else:
                 cap, title = "followup.question", "Follow-up question"
                 body.update(question=p.text)
+            used = memory.used(getattr(p, "used", [])) if memory else []
+            why = p.why
+            if used:
+                why += " Based on: " + "; ".join(t for _, t in used) + "."
             await conn.execute(
                 """insert into ai.drafts (capability_key, subject_user_id, risk, review_window,
-                       title, body, rationale)
-                   values ($1, $2, $3::ai.risk_level, 1, $4, $5, $6)""",
+                       title, body, rationale, read_corrections, used_ids)
+                   values ($1, $2, $3::ai.risk_level, 1, $4, $5, $6, $7, $8)""",
                 cap,
                 uid,
                 p.risk,
                 title,
                 body,
-                p.why,
+                why,
+                memory.corrections if memory else [],
+                [i for i, _ in used],
             )
             made += 1
         await conn.execute(

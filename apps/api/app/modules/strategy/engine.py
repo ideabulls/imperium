@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.ai import gateway
 from app.core import clock, db
+from app.modules.learning import recall
 from app.modules.strategy.schemas import Category, StrategyProposal
 
 log = structlog.get_logger()
@@ -530,6 +531,9 @@ async def run_review(
             return "strategy reviews are switched off"
         limit = 1 if idea else int(await _setting(conn, "strategy_max_proposals", 3))
         facts, refs = await evidence_pack(conn, day)
+        memory = await recall.for_strategy(conn, day)
+        if memory:
+            facts |= memory.facts
     if not facts["people"]:
         return "no staff yet"
     if not facts["objectives"] and not idea:
@@ -561,7 +565,13 @@ async def run_review(
     )
 
     try:
-        res = await gateway.run(CAPABILITY, SYSTEM, prompt, AIStrategies, max_tokens=24000)
+        res = await gateway.run(
+            CAPABILITY,
+            SYSTEM + recall.RULES if memory else SYSTEM,
+            prompt,
+            AIStrategies,
+            max_tokens=24000,
+        )
     except gateway.AIRefused as e:
         note = f"Strategy review did not run: {e}"
         await _tell_founder(note)
@@ -577,12 +587,13 @@ async def run_review(
                 continue
             await conn.execute(
                 """insert into ai.drafts (capability_key, risk, review_window, title, body,
-                       rationale)
-                   values ($1, 'high', 1, $2, $3, $4)""",
+                       rationale, read_corrections)
+                   values ($1, 'high', 1, $2, $3, $4, $5)""",
                 CAPABILITY,
                 ("Idea tested: " if idea else "Strategy: ") + p.title[:180],
                 body,
                 _cut(p.rank_reason + (f" Evidence gaps: {out.note}" if out.note else ""), 1500),
+                memory.corrections if memory else [],
             )
             made += 1
     dropped = min(len(out.proposals), limit) - made
