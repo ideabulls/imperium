@@ -170,7 +170,7 @@ async def shared_context(conn: asyncpg.Connection, day: date) -> list[dict[str, 
                   (select count(*) from knowledge.hub_comments c where c.post_id = p.id)
                     as replies
              from knowledge.hub_posts p join core.users u on u.id = p.author_id
-            where p.status <> 'archived'
+            where p.status <> 'archived' and p.kind <> 'profile_update'
               and p.created_at >= (($1::date - $2::int)::timestamp + time '10:30')
                                    at time zone 'Africa/Lagos'
             order by p.created_at desc limit $3""",

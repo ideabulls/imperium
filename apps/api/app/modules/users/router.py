@@ -5,7 +5,8 @@ from pydantic import BaseModel
 
 from app.core import db
 from app.core.security import Founder, SignedIn
-from app.modules.users import service
+from app.modules.users import profile, service
+from app.modules.users.profile import Profile, ProfileFields
 from app.modules.users.schemas import CreateUserBody, TemporaryPassword, UpdateUserBody, UserOut
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -64,3 +65,16 @@ async def reactivate(user_id: UUID, user: Founder, request: Request) -> UserOut:
     return await service.set_active(
         request.app.state.auth_provider, user_id, True, user.actor(request)
     )
+
+
+@router.get("/{user_id}/profile", response_model=Profile)
+async def get_profile(user_id: UUID, user: SignedIn) -> Profile:
+    """Bimad reads every profile; staff read only their own."""
+    return await profile.get_profile(user_id, user)
+
+
+@router.put("/{user_id}/profile", response_model=Profile)
+async def put_profile(
+    user_id: UUID, body: ProfileFields, user: Founder, request: Request
+) -> Profile:
+    return await profile.update_profile(user_id, body, user.actor(request))

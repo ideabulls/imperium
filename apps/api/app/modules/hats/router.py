@@ -2,6 +2,7 @@
 
 import re
 from datetime import date
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Request
@@ -25,11 +26,13 @@ class Hat(BaseModel):
     backup_id: UUID | None
     backup_name: str | None
     since: date | None
+    weight: str | None  # primary or secondary area for the owner
 
 
 class AssignmentBody(BaseModel):
     owner_id: UUID
     backup_id: UUID | None = None
+    weight: Literal["primary", "secondary"] = "primary"
 
 
 class HatCreate(BaseModel):
@@ -71,7 +74,7 @@ async def _set_questions(conn, hat_id: UUID, qs: list[str], by: UUID) -> None:  
 
 _SELECT = """
   select h.id, h.key, h.name, a.owner_id, o.full_name as owner_name,
-         a.backup_id, b.full_name as backup_name, a.starts_on as since
+         a.backup_id, b.full_name as backup_name, a.starts_on as since, a.weight
     from core.hats h
     left join core.hat_assignments a on a.hat_id = h.id and a.ends_on is null
     left join core.users o on o.id = a.owner_id
@@ -106,16 +109,22 @@ async def assign(hat_id: UUID, body: AssignmentBody, user: Founder, request: Req
             hat_id,
         )
         before = (
-            {"owner_id": str(cur["owner_id"]), "backup_id": str(cur["backup_id"] or "")}
+            {
+                "owner_id": str(cur["owner_id"]),
+                "backup_id": str(cur["backup_id"] or ""),
+                "weight": cur["weight"],
+            }
             if cur
             else None
         )
         if cur and cur["starts_on"] >= today:
             await conn.execute(
-                "update core.hat_assignments set owner_id = $2, backup_id = $3 where id = $1",
+                """update core.hat_assignments set owner_id = $2, backup_id = $3, weight = $4
+                    where id = $1""",
                 cur["id"],
                 body.owner_id,
                 body.backup_id,
+                body.weight,
             )
         else:
             if cur:
@@ -126,12 +135,13 @@ async def assign(hat_id: UUID, body: AssignmentBody, user: Founder, request: Req
                 )
             await conn.execute(
                 """insert into core.hat_assignments (hat_id, owner_id, backup_id, starts_on,
-                     created_by) values ($1, $2, $3, $4, $5)""",
+                     created_by, weight) values ($1, $2, $3, $4, $5, $6)""",
                 hat_id,
                 body.owner_id,
                 body.backup_id,
                 today,
                 user.id,
+                body.weight,
             )
         await write_audit(
             conn,
@@ -140,7 +150,11 @@ async def assign(hat_id: UUID, body: AssignmentBody, user: Founder, request: Req
             "hat",
             hat_id,
             before=before,
-            after={"owner_id": str(body.owner_id), "backup_id": str(body.backup_id or "")},
+            after={
+                "owner_id": str(body.owner_id),
+                "backup_id": str(body.backup_id or ""),
+                "weight": body.weight,
+            },
         )
         row = await conn.fetchrow(_SELECT + " and h.id = $1", hat_id)
     return Hat(**dict(row))

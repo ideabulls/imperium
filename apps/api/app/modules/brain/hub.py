@@ -3,7 +3,13 @@ context, happenings, experiences, ideas and concerns at any time, with no
 schedule. Every post reaches Bimad. The author chooses who else sees it:
 the whole company, or only Bimad. Imperium reads new posts in the 10:30
 analysis. The curator turns useful company-wide posts into knowledge units
-that Bimad approves."""
+that Bimad approves.
+
+A 'profile_update' post is a correction to the author's own job profile
+(a missing responsibility, a wrong detail, more about their actual work).
+It is always shared with Bimad only and waits for Bimad to approve or
+decline it. Approving does not change the profile by itself: Bimad edits
+the profile, then marks the correction approved."""
 
 import re
 from datetime import datetime
@@ -18,7 +24,7 @@ from pydantic import BaseModel, Field
 from app.core import db
 from app.core.audit import write_audit
 from app.core.errors import ApiError
-from app.core.security import CurrentUser, SignedIn
+from app.core.security import CurrentUser, Founder, SignedIn
 from app.core.storage import get_storage
 from app.modules.brain.common import curator_ids, founder_id, need_curator, notify
 
@@ -26,7 +32,15 @@ router = APIRouter(prefix="/hub", tags=["brain"])
 log = structlog.get_logger()
 
 Kind = Literal[
-    "context", "happening", "experience", "idea", "concern", "discussion", "lesson", "question"
+    "context",
+    "happening",
+    "experience",
+    "idea",
+    "concern",
+    "discussion",
+    "lesson",
+    "question",
+    "profile_update",
 ]
 Visibility = Literal["everyone", "bimad"]
 
@@ -65,6 +79,9 @@ class Post(BaseModel):
     unit_count: int
     comments: list[Comment]
     files: list[PostFile]
+    review_status: str | None  # profile updates only: pending, approved, declined
+    review_note: str | None
+    reviewed_at: datetime | None
     created_at: datetime
 
 
@@ -75,6 +92,11 @@ class PostBody(BaseModel):
     tags: list[str] = Field(default_factory=list, max_length=8)
     visibility: Visibility = "everyone"
     objective_id: UUID | None = None
+
+
+class ReviewBody(BaseModel):
+    decision: Literal["approved", "declined"]
+    note: str | None = Field(default=None, max_length=1000)
 
 
 class CommentBody(BaseModel):
@@ -203,13 +225,16 @@ async def get_post(pid: UUID, user: SignedIn) -> Post:
 async def create_post(body: PostBody, user: SignedIn, request: Request) -> Post:
     tags = sorted({t.strip().lower().lstrip("#") for t in body.tags if t.strip()})
     title = _title(body)
-    visibility = "everyone" if user.is_founder else body.visibility
+    profile_update = body.kind == "profile_update"
+    if profile_update and user.is_founder:
+        raise ApiError(422, "invalid", "Bimad edits profiles directly on the People screen")
+    visibility = "bimad" if profile_update else "everyone" if user.is_founder else body.visibility
     private = visibility == "bimad"
     async with db.transaction() as conn:
         pid = await conn.fetchval(
             """insert into knowledge.hub_posts
-                   (author_id, kind, title, body, tags, objective_id, visibility)
-               values ($1, $2, $3, $4, $5, $6, $7) returning id""",
+                   (author_id, kind, title, body, tags, objective_id, visibility, review_status)
+               values ($1, $2, $3, $4, $5, $6, $7, $8) returning id""",
             user.id,
             body.kind,
             title,
@@ -217,6 +242,7 @@ async def create_post(body: PostBody, user: SignedIn, request: Request) -> Post:
             tags,
             body.objective_id,
             visibility,
+            "pending" if profile_update else None,
         )
         founder = await founder_id(conn)
         if founder and founder != user.id:
@@ -226,8 +252,10 @@ async def create_post(body: PostBody, user: SignedIn, request: Request) -> Post:
                 "hub.post",
                 "hub_post",
                 pid,
-                f"{user.full_name} shared {'with you only' if private else 'with everyone'}: "
-                f"{title}",
+                f"{user.full_name} sent a profile correction for your approval: {title}"
+                if profile_update
+                else f"{user.full_name} shared "
+                f"{'with you only' if private else 'with everyone'}: {title}",
             )
         if not private:
             for c in await curator_ids(conn):
@@ -288,6 +316,44 @@ async def set_status(pid: UUID, body: StatusBody, user: SignedIn, request: Reque
         )
         await write_audit(
             conn, user.actor(request), f"hub.{body.status}", "hub_post", pid, after=None
+        )
+        return await _one(conn, pid, user)
+
+
+@router.post("/{pid}/review", response_model=Post)
+async def review(pid: UUID, body: ReviewBody, user: Founder, request: Request) -> Post:
+    """Bimad approves or declines a profile correction; the author is told."""
+    async with db.transaction() as conn:
+        post = await _one(conn, pid, user)
+        if post.kind != "profile_update":
+            raise ApiError(409, "not_reviewable", "Only profile corrections are reviewed")
+        if post.review_status != "pending":
+            raise ApiError(409, "already_reviewed", "This correction was already reviewed")
+        note = (body.note or "").strip() or None
+        await conn.execute(
+            """update knowledge.hub_posts set review_status = $2, review_note = $3,
+                      reviewed_by = $4, reviewed_at = now() where id = $1""",
+            pid,
+            body.decision,
+            note,
+            user.id,
+        )
+        await notify(
+            conn,
+            post.author_id,
+            "hub.review",
+            "hub_post",
+            pid,
+            f"Bimad {body.decision} your profile correction: {post.title}",
+        )
+        await write_audit(
+            conn,
+            user.actor(request),
+            f"profile_update.{body.decision}",
+            "hub_post",
+            pid,
+            before={"review_status": "pending"},
+            after={"review_status": body.decision, "note": note},
         )
         return await _one(conn, pid, user)
 
