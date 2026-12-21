@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
-import { Button, ErrorNote } from "@/components/form";
+import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { Card, Empty, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmtTime } from "@/lib/tasks";
@@ -50,7 +50,7 @@ type Summary = {
 };
 type Dnc = { id: string; label: string; domain: string | null; reason: string | null; added_by: string | null };
 
-const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
+const field = fieldClass;
 const STATUS: Record<string, string> = {
   candidate: "Candidate",
   queued: "Queued",
@@ -218,13 +218,13 @@ function AddCompany({ industries, onDone }: { industries: string[]; onDone: () =
   return (
     <Card title="Add a company to research">
       <form onSubmit={submit} className="flex flex-col gap-2">
-        <input required minLength={2} placeholder="Company name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={field} />
-        <input placeholder="Website (optional)" value={f.website} onChange={(e) => setF({ ...f, website: e.target.value })} className={field} />
+        <input aria-label="Company name" required minLength={2} placeholder="Company name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={field} />
+        <input aria-label="Website" placeholder="Website (optional)" value={f.website} onChange={(e) => setF({ ...f, website: e.target.value })} className={field} />
         <select value={f.industry} onChange={(e) => setF({ ...f, industry: e.target.value })} className={field} aria-label="Industry">
           <option value="">Industry (optional)</option>
           {industries.map((i) => <option key={i}>{i}</option>)}
         </select>
-        <input placeholder="Location (optional)" value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} className={field} />
+        <input aria-label="Location" placeholder="Location (optional)" value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} className={field} />
         <ErrorNote message={error} />
         <Button type="submit">Add candidate</Button>
       </form>
@@ -317,9 +317,9 @@ function DoNotContact({ isFounder }: { isFounder: boolean }) {
   return (
     <Card title="Do not contact">
       <form onSubmit={add} className="flex flex-col gap-2">
-        <input required minLength={2} placeholder="Company name" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} className={field} />
-        <input placeholder="Website (optional)" value={f.website} onChange={(e) => setF({ ...f, website: e.target.value })} className={field} />
-        <input placeholder="Reason (opt-out, existing client…)" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} className={field} />
+        <input aria-label="Company name" required minLength={2} placeholder="Company name" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} className={field} />
+        <input aria-label="Website" placeholder="Website (optional)" value={f.website} onChange={(e) => setF({ ...f, website: e.target.value })} className={field} />
+        <input aria-label="Reason" placeholder="Reason (opt-out, existing client…)" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} className={field} />
         <Button type="submit" variant="plain">Add to list</Button>
       </form>
       <ErrorNote message={error} />
@@ -354,7 +354,7 @@ function PoolImport() {
     <Card title="Companies already in the CRM pool">
       <form onSubmit={go} className="flex flex-col gap-2">
         <p className="text-xs text-muted">Paste a CSV export of the pool (columns: Name, and Website or Email if you have them). Imperium will never research these again.</p>
-        <textarea required rows={4} value={text} onChange={(e) => setText(e.target.value)} className={field} placeholder={"Name,Email\nAcme Ltd,info@acme.com"} />
+        <textarea aria-label="Text" required rows={4} value={text} onChange={(e) => setText(e.target.value)} className={field} placeholder={"Name,Email\nAcme Ltd,info@acme.com"} />
         <Button type="submit" variant="plain">Import</Button>
       </form>
       <ErrorNote message={error} />
@@ -418,7 +418,7 @@ export default function SalesPage() {
       <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap gap-2">
-            <input placeholder="Search name" value={q} onChange={(e) => setQ(e.target.value)} className={field} />
+            <input aria-label="Search name" placeholder="Search name" value={q} onChange={(e) => setQ(e.target.value)} className={field} />
             <select value={status} onChange={(e) => setStatus(e.target.value)} className={field} aria-label="Status">
               <option value="">All statuses</option>
               {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}

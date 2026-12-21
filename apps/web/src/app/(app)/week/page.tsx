@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
-import { Button, ErrorNote } from "@/components/form";
-import { Card, Empty, PageTitle } from "@/components/ui";
+import { Button, ErrorNote, fieldClass } from "@/components/form";
+import { Card, Empty, PageTitle, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
 import { ScorecardView, type Scorecard } from "@/components/scorecard";
 import { fmtDay } from "@/lib/tasks";
@@ -14,7 +14,7 @@ type TeamRow = { user_id: string; full_name: string; items: Commitment[] };
 
 const STATUS: Record<string, string> = { open: "Open", done: "Done", partly: "Partly done", missed: "Missed" };
 const TONE: Record<string, string> = { done: "text-ok", partly: "text-warn", missed: "text-risk", open: "text-muted" };
-const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
+const field = fieldClass;
 
 function CloseOut({ c, onDone }: { c: Commitment; onDone: (w: Week) => void }) {
   const [status, setStatus] = useState("done");
@@ -35,7 +35,7 @@ function CloseOut({ c, onDone }: { c: Commitment; onDone: (w: Week) => void }) {
           <button type="button" key={s} onClick={() => setStatus(s)} className={`rounded-md border px-3 py-1.5 text-sm ${status === s ? "border-brand bg-brand text-brand-ink" : "border-line"}`}>{STATUS[s]}</button>
         ))}
       </div>
-      {status !== "done" ? <input required value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why, briefly" className={field} /> : null}
+      {status !== "done" ? <input aria-label="Why, briefly" required value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why, briefly" className={field} /> : null}
       <Button type="submit" variant="plain">Close out</Button>
     </form>
   );
@@ -73,7 +73,7 @@ function MyWeek() {
         {editing ? (
           <form onSubmit={save} className="flex flex-col gap-2">
             {draft.map((d, i) => (
-              <input key={i} value={d} maxLength={300} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? e.target.value : x)))} placeholder={`Outcome ${i + 1}${i ? " (optional)" : ""}`} className={field} required={i === 0} />
+              <input key={i} aria-label={`Outcome ${i + 1}`} value={d} maxLength={300} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? e.target.value : x)))} placeholder={`Outcome ${i + 1}${i ? " (optional)" : ""}`} className={field} required={i === 0} />
             ))}
             <Button type="submit">Save commitments</Button>
           </form>
@@ -123,7 +123,6 @@ function TeamWeek() {
   }, []);
   return (
     <>
-      <PageTitle sub="Each person's top 3 outcomes and how they closed out">Team week</PageTitle>
       <ErrorNote message={error} />
       <div className="flex flex-col gap-4">
         {rows?.length === 0 ? <Empty>No staff accounts yet.</Empty> : null}
@@ -147,12 +146,13 @@ function FounderWeek() {
   const [tab, setTab] = useState<"commitments" | "scorecards">("commitments");
   return (
     <>
-      <div className="mb-2 flex gap-2">
-        {(["commitments", "scorecards"] as const).map((k) => (
-          <button key={k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-sm ${tab === k ? "bg-ink text-surface" : "border border-line"}`}>{k === "commitments" ? "Commitments" : "Scorecards"}</button>
-        ))}
+      <PageTitle eyebrow="Operations" sub={tab === "commitments" ? "Each person's top 3 outcomes and how they closed out" : "Last 14 days"}>
+        {tab === "commitments" ? "Team week" : "Scorecards"}
+      </PageTitle>
+      <div className="mb-4">
+        <Tabs label="Team week sections" value={tab} onChange={setTab} items={[["commitments", "Commitments"], ["scorecards", "Scorecards"]]} />
       </div>
-      {tab === "commitments" ? <TeamWeek /> : <><PageTitle sub="Last 14 days">Scorecards</PageTitle><TeamScorecards /></>}
+      {tab === "commitments" ? <TeamWeek /> : <TeamScorecards />}
     </>
   );
 }

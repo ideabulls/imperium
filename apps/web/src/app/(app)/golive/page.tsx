@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button, ErrorNote } from "@/components/form";
-import { Card, Empty, PageTitle } from "@/components/ui";
+import { Card, Loading, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmtDay } from "@/lib/tasks";
 
@@ -43,7 +43,7 @@ export default function GoLivePage() {
         <p className="font-medium">{c.label}</p>
         <p className="text-muted">{c.detail}</p>
       </div>
-      {!c.ok && FIX[c.key] ? <Link href={FIX[c.key]} className="text-xs text-brand underline">Fix</Link> : null}
+      {!c.ok && FIX[c.key] ? <Link href={FIX[c.key]} className="text-xs text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">Fix</Link> : null}
     </li>
   );
 
@@ -51,7 +51,7 @@ export default function GoLivePage() {
     <>
       <PageTitle sub={r ? `Go-live ${fmtDay(r.go_live)}` : undefined}>Go-live</PageTitle>
       <ErrorNote message={error} />
-      {!r ? <Empty>Checking…</Empty> : (
+      {!r ? <Loading /> : (
         <div className="flex flex-col gap-4">
           <div className={`rounded-xl p-4 ${r.ready ? "bg-ok/10 text-ok" : "bg-warn/15 text-warn"}`}>
             <p className="font-semibold">{r.ready ? "Ready to go live." : `${r.checks.filter((c) => c.must && !c.ok).length} must-have item(s) left.`}</p>

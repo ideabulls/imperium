@@ -49,7 +49,7 @@ export function FileList({ files, canRemove, onRemoved }: { files: LogFile[]; ca
           {f.status === "pending" ? (
             <span className="font-medium">{f.file_name}</span>
           ) : (
-            <button type="button" className="font-medium text-brand underline" onClick={() => void open(f.id)}>
+            <button type="button" className="font-medium text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand" onClick={() => void open(f.id)}>
               {f.file_name}
             </button>
           )}
@@ -59,7 +59,7 @@ export function FileList({ files, canRemove, onRemoved }: { files: LogFile[]; ca
               <Badge tone="warn">Upload not finished</Badge>
               <button
                 type="button"
-                className="text-xs text-brand underline"
+                className="text-xs text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand"
                 onClick={async () => {
                   setError(null);
                   try {
@@ -127,7 +127,7 @@ function Attach({ day, onAdded }: { day: string; onAdded: () => void }) {
       <input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-brand/10 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-brand hover:file:bg-brand/15" />
       {file ? (
         <>
-          <input
+          <input aria-label="What is this file?"
             className={field}
             value={note}
             maxLength={300}

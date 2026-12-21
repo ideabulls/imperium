@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
 import { Bar, Ring, type Signal } from "@/components/charts";
 import { Button, ErrorNote, fieldClass } from "@/components/form";
-import { Card, Empty, PageTitle } from "@/components/ui";
+import { Card, Empty, PageTitle, Loading } from "@/components/ui";
 import { api } from "@/lib/api";
 
 type KR = { id: string; title: string; start_value: number; target_value: number | null; current_value: number | null; unit: string | null; status: string; note: string | null; progress: number | null };
@@ -59,11 +59,11 @@ function KRRow({ k, canUpdate, onSaved }: { k: KR; canUpdate: boolean; onSaved: 
               setOpen(false);
             } catch (err) { setError((err as Error).message); }
           }}>
-            <input name="current_value" type="number" step="any" defaultValue={k.current_value ?? ""} placeholder="Now" className={`${field} w-24`} />
-            <select name="status" defaultValue={k.status} className={field}>
+            <input aria-label="Value now" name="current_value" type="number" step="any" defaultValue={k.current_value ?? ""} placeholder="Now" className={`${field} w-24`} />
+            <select aria-label="Key result status" name="status" defaultValue={k.status} className={field}>
               {Object.entries(KR_STATUS).map(([v, [l]]) => <option key={v} value={v}>{l}</option>)}
             </select>
-            <input name="note" defaultValue={k.note ?? ""} placeholder="Short note" maxLength={500} className={`${field} flex-1`} />
+            <input aria-label="Short note" name="note" defaultValue={k.note ?? ""} placeholder="Short note" maxLength={500} className={`${field} flex-1`} />
             <Button type="submit" variant="plain">Save</Button>
             <ErrorNote message={error} />
           </form>
@@ -108,10 +108,10 @@ function ObjectiveCard({ o, founder, meId, onSaved, people }: { o: Objective; fo
                 setAdding(false);
               } catch (err) { setError((err as Error).message); }
             }}>
-              <input name="title" required minLength={3} placeholder="Key result, e.g. Signed contracts" className={`${field} flex-1`} />
-              <input name="start_value" type="number" step="any" placeholder="From" className={`${field} w-20`} />
-              <input name="target_value" type="number" step="any" placeholder="To" className={`${field} w-20`} />
-              <input name="unit" placeholder="Unit" maxLength={20} className={`${field} w-24`} />
+              <input aria-label="Key result" name="title" required minLength={3} placeholder="Key result, e.g. Signed contracts" className={`${field} flex-1`} />
+              <input aria-label="Start value" name="start_value" type="number" step="any" placeholder="From" className={`${field} w-20`} />
+              <input aria-label="Target value" name="target_value" type="number" step="any" placeholder="To" className={`${field} w-20`} />
+              <input aria-label="Unit" name="unit" placeholder="Unit" maxLength={20} className={`${field} w-24`} />
               <Button type="submit" variant="plain">Add</Button>
             </form>
           ) : <button onClick={() => setAdding(true)} className="font-semibold text-brand hover:underline">Add key result</button>}
@@ -126,12 +126,12 @@ function ObjectiveCard({ o, founder, meId, onSaved, people }: { o: Objective; fo
                 setEditing(false);
               } catch (err) { setError((err as Error).message); }
             }}>
-              <input name="title" defaultValue={o.title} required minLength={3} className={`${field} flex-1`} />
-              <select name="owner_id" defaultValue={o.owner_id ?? ""} className={field}>
+              <input aria-label="Objective title" name="title" defaultValue={o.title} required minLength={3} className={`${field} flex-1`} />
+              <select aria-label="Owner" name="owner_id" defaultValue={o.owner_id ?? ""} className={field}>
                 <option value="">No owner</option>
                 {people.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
               </select>
-              <select name="status" defaultValue={o.status} className={field}>
+              <select aria-label="Objective status" name="status" defaultValue={o.status} className={field}>
                 <option value="active">Active</option>
                 <option value="done">Done</option>
                 <option value="dropped">Dropped</option>
@@ -174,7 +174,7 @@ export default function ObjectivesPage() {
       </div>
       <ErrorNote message={error} />
       {founder ? <NewObjective quarter={quarter} people={people} onCreated={(o) => setRows((r) => [...(r ?? []), o])} /> : null}
-      {!rows ? <Empty>Loading…</Empty> : rows.length === 0 ? <Empty>No objectives for {quarter} yet.</Empty> : (
+      {!rows ? <Loading /> : rows.length === 0 ? <Empty>No objectives for {quarter} yet.</Empty> : (
         <div className="flex flex-col gap-4">
           {rows.map((o) => <ObjectiveCard key={o.id} o={o} founder={founder} meId={me?.id ?? ""} onSaved={replace} people={people} />)}
         </div>
@@ -202,9 +202,9 @@ function NewObjective({ quarter, people, onCreated }: { quarter: string; people:
           } catch (err) { setError((err as Error).message); }
         }}>
           <ErrorNote message={error} />
-          <input name="title" required minLength={3} maxLength={200} placeholder="e.g. Win 3 new government clients" className={field} />
-          <textarea name="description" rows={2} maxLength={2000} placeholder="Why it matters (optional)" className={field} />
-          <select name="owner_id" className={field} defaultValue="">
+          <input aria-label="Objective title" name="title" required minLength={3} maxLength={200} placeholder="e.g. Win 3 new government clients" className={field} />
+          <textarea aria-label="Why it matters" name="description" rows={2} maxLength={2000} placeholder="Why it matters (optional)" className={field} />
+          <select aria-label="Owner" name="owner_id" className={field} defaultValue="">
             <option value="">Owner: not set</option>
             {people.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
           </select>

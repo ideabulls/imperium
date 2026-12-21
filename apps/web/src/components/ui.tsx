@@ -136,6 +136,15 @@ export function Skeleton({ className = "" }: { className?: string }) {
   return <div className={`skeleton ${className}`} aria-hidden="true" />;
 }
 
+// A few shimmering rows, for a list that is still loading.
+export function Loading({ rows = 3 }: { rows?: number }) {
+  return (
+    <div role="status" aria-label="Loading" className="flex flex-col gap-2">
+      {Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-12" />)}
+    </div>
+  );
+}
+
 // Placeholder shaped like a page of cards, shown while data loads.
 export function PageSkeleton() {
   return (

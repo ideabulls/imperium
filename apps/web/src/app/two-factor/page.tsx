@@ -56,7 +56,7 @@ function TwoFactor() {
           ) : null}
           {enrol.uri ? (
             <li className="text-sm">
-              On this phone? <a className="text-brand underline" href={enrol.uri}>Add to authenticator app</a>
+              On this phone? <a className="text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand" href={enrol.uri}>Add to authenticator app</a>
             </li>
           ) : null}
           <li>Enter the 6-digit code the app shows.</li>

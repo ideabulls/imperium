@@ -91,7 +91,7 @@ export default function ArchivePage() {
           <Card title="Archived">
             <p className="text-sm">
               {m.files.length} files archived by {m.archived_by} on {new Date(m.archived_at ?? "").toLocaleDateString("en-GB")}.{" "}
-              <a className="text-brand underline" href={m.drive_link ?? "#"} target="_blank" rel="noopener noreferrer">Open the Drive folder</a>
+              <a className="text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand" href={m.drive_link ?? "#"} target="_blank" rel="noopener noreferrer">Open the Drive folder</a>
             </p>
           </Card>
         ) : m && stored.length ? (
@@ -104,7 +104,7 @@ export default function ArchivePage() {
               <li>Upload the zip, or its folders, to the Afroshine archive folder in Google Drive.</li>
               <li className="flex flex-col gap-2">
                 Paste the Google Drive folder link:
-                <input className="rounded-md border border-line bg-surface px-3 py-2" value={link} onChange={(e) => setLink(e.target.value)}
+                <input aria-label="Google Drive folder link" className="rounded-md border border-line bg-surface px-3 py-2" value={link} onChange={(e) => setLink(e.target.value)}
                   placeholder="https://drive.google.com/drive/folders/…" />
               </li>
               <li className="flex flex-col gap-2">

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
 import { Button, ErrorNote, fieldClass } from "@/components/form";
-import { Card, Empty, PageTitle } from "@/components/ui";
+import { Card, Empty, PageTitle, Loading } from "@/components/ui";
 import { api } from "@/lib/api";
 import { MAX_MB, size } from "@/lib/dailylog";
 import { fmtTime } from "@/lib/tasks";
@@ -89,8 +89,8 @@ export default function ContextPage() {
         {startKind === CORRECTION && !founder ? null : <Compose key={founder && startKind === STRATEGIC ? "strategic" : "compose"} onPosted={load} founder={founder} initialKind={founder && startKind === STRATEGIC ? startKind : undefined} />}
         {startKind === CORRECTION && !founder ? <Compose key="correction" onPosted={load} initialKind={startKind} /> : null}
         <div className="flex flex-wrap gap-2">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className={`${field} min-w-40 flex-1`} />
-          <select value={kind} onChange={(e) => setKind(e.target.value)} className={field}>
+          <input aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className={`${field} min-w-40 flex-1`} />
+          <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)} className={field}>
             <option value="">All kinds</option>
             {Object.entries(KIND).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
@@ -100,7 +100,7 @@ export default function ContextPage() {
           </label>
         </div>
         <ErrorNote message={error} />
-        {!rows ? <Empty>Loading…</Empty> : rows.length === 0 ? <Empty>Nothing shared yet.</Empty> : rows.map((p) => (
+        {!rows ? <Loading /> : rows.length === 0 ? <Empty>Nothing shared yet.</Empty> : rows.map((p) => (
           <PostCard key={p.id} p={p} founder={founder} curator={curator} mine={p.author_id === me?.id} onChange={replace} />
         ))}
       </div>
@@ -153,17 +153,17 @@ function Compose({ onPosted, founder, initialKind }: { onPosted: () => void; fou
   return (
     <Card title={correction ? "Correct my profile" : "Share context"}>
       <form className="flex flex-col gap-2" onSubmit={submit}>
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} required minLength={3} maxLength={8000} rows={4}
+        <textarea aria-label="What happened" value={body} onChange={(e) => setBody(e.target.value)} required minLength={3} maxLength={8000} rows={4}
           placeholder={correction
             ? "What is wrong or missing in your job profile: a responsibility you carry, a detail to fix, more about the work you actually do."
             : "What happened, what you heard or noticed, an idea, a concern. Anything the company should know."} className={field} />
         <div className="flex flex-wrap gap-2">
-          <select value={kind} onChange={(e) => setKind(e.target.value)} className={field}>
+          <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)} className={field}>
             {kinds.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="Short title (optional)" className={`${field} min-w-40 flex-1`} />
+          <input aria-label="Short title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="Short title (optional)" className={`${field} min-w-40 flex-1`} />
         </div>
-        <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags, comma separated (optional), e.g. client x, lagos" className={field} />
+        <input aria-label="Tags, comma separated" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags, comma separated (optional), e.g. client x, lagos" className={field} />
         <input type="file" multiple onChange={(e) => setFiles(Array.from(e.target.files ?? []))} className="text-sm" />
         {files.length ? <p className="text-xs text-muted">{files.map((f) => `${f.name} (${size(f.size)})`).join(", ")}</p> : null}
         {correction ? (
@@ -226,7 +226,7 @@ function PostCard({ p, founder, curator, mine, onChange }: { p: Post; founder: b
             {p.files.map((f) => (
               <li key={f.id} className="flex flex-wrap items-center gap-2 text-sm">
                 {f.status === "stored"
-                  ? <button type="button" className="text-brand underline" onClick={() => void open(f.id)}>{f.file_name}</button>
+                  ? <button type="button" className="text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand" onClick={() => void open(f.id)}>{f.file_name}</button>
                   : <span>{f.file_name} <span className="text-warn">(upload not finished)</span></span>}
                 <span className="text-muted">{size(f.size_bytes)}</span>
                 {mine ? (
@@ -248,12 +248,12 @@ function PostCard({ p, founder, curator, mine, onChange }: { p: Post; founder: b
           e.preventDefault();
           try { onChange(await api.post<Post>(`/hub/${p.id}/comments`, { body: reply })); setReply(""); } catch (err) { setError((err as Error).message); }
         }}>
-          <input value={reply} onChange={(e) => setReply(e.target.value)} required placeholder="Reply" className={`${field} flex-1`} />
+          <input aria-label="Reply" value={reply} onChange={(e) => setReply(e.target.value)} required placeholder="Reply" className={`${field} flex-1`} />
           <Button type="submit" variant="plain">Reply</Button>
         </form>
         <div className="mt-2 flex gap-3 text-xs">
           {curator && p.status === "open" && (p.visibility === "everyone" || founder) ? (
-            <button onClick={() => router.push(`/brain?from=${p.id}`)} className="text-brand underline">Make it knowledge</button>
+            <button onClick={() => router.push(`/brain?from=${p.id}`)} className="text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">Make it knowledge</button>
           ) : null}
           {(curator || mine) && p.status !== "archived" ? (
             <button onClick={async () => { try { onChange(await api.post<Post>(`/hub/${p.id}/status`, { status: "archived" })); } catch (err) { setError((err as Error).message); } }} className="text-muted underline">Archive</button>
@@ -280,8 +280,8 @@ function Review({ p, founder, onChange }: { p: Post; founder: boolean; onChange:
       </p>
       {founder && p.review_status === "pending" ? (
         <div className="flex flex-col gap-2 rounded-md bg-canvas p-3">
-          <a href={`/profile?user=${p.author_id}`} className="self-start text-sm text-brand underline">Open {p.author_name}&apos;s profile to make the change</a>
-          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="Note to the author (optional)" className={field} />
+          <a href={`/profile?user=${p.author_id}`} className="self-start text-sm text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">Open {p.author_name}&apos;s profile to make the change</a>
+          <input aria-label="Note to the author" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="Note to the author (optional)" className={field} />
           <div className="flex gap-2">
             <Button type="button" onClick={() => void decide("approved")}>Approve</Button>
             <Button type="button" variant="danger" onClick={() => void decide("declined")}>Decline</Button>

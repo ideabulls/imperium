@@ -46,8 +46,8 @@ function Sheet({ kind, label, note }: { kind: Kind; label: string; note: string 
     <Card title={label}>
       <p className="mb-2 text-sm text-muted">{note}</p>
       <div className="mb-2 flex flex-wrap gap-3 text-sm">
-        <button className="text-brand underline" onClick={() => download(`/imports/templates/${kind}`, `imperium-${kind}-template.csv`).catch((e: Error) => setError(e.message))}>Download template</button>
-        <label className="cursor-pointer text-brand underline">
+        <button className="text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand" onClick={() => download(`/imports/templates/${kind}`, `imperium-${kind}-template.csv`).catch((e: Error) => setError(e.message))}>Download template</button>
+        <label className="cursor-pointer text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">
           Choose CSV file
           <input type="file" accept=".csv,text/csv" className="hidden" onChange={async (e) => {
             const file = e.target.files?.[0];
@@ -55,7 +55,7 @@ function Sheet({ kind, label, note }: { kind: Kind; label: string; note: string 
           }} />
         </label>
       </div>
-      <textarea value={csv} onChange={(e) => { setCsv(e.target.value); setResult(null); }} rows={5} placeholder="Or paste the sheet here (with its header row)" className="w-full rounded-md border border-line bg-surface px-3 py-2 font-mono text-xs" />
+      <textarea aria-label="Or paste the sheet here" value={csv} onChange={(e) => { setCsv(e.target.value); setResult(null); }} rows={5} placeholder="Or paste the sheet here (with its header row)" className="w-full rounded-md border border-line bg-surface px-3 py-2 font-mono text-xs" />
       <ErrorNote message={error} />
       {result ? (
         <div className="mt-2 text-sm">
