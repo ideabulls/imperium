@@ -14,13 +14,16 @@ type PostFile = { id: string; file_name: string; note: string | null; content_ty
 type Post = {
   id: string; kind: string; title: string; body: string; tags: string[]; author_id: string; author_name: string;
   status: string; visibility: "everyone" | "bimad"; unit_count: number; comments: Comment[]; files: PostFile[]; created_at: string;
+  review_status: "pending" | "approved" | "declined" | null; review_note: string | null; reviewed_at: string | null;
 };
 
 const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
 const KIND: Record<string, string> = {
   context: "Context", happening: "Happening", experience: "Experience", idea: "Idea",
   concern: "Concern", discussion: "Discussion", lesson: "Lesson learned", question: "Question",
+  profile_update: "Profile correction",
 };
+const CORRECTION = "profile_update";
 
 async function upload(postId: string, file: File): Promise<void> {
   const start = await api.post<{ file: PostFile; upload_url: string }>(`/hub/${postId}/files`, {
@@ -52,6 +55,14 @@ export default function ContextPage() {
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("");
   const [onlyMe, setOnlyMe] = useState(false);
+  const [startKind, setStartKind] = useState<string | null>(null);
+  useEffect(() => {
+    const k = new URLSearchParams(window.location.search).get("kind");
+    if (k === CORRECTION) {
+      setStartKind(k);
+      setKind(k);
+    }
+  }, []);
 
   const load = useCallback(() => {
     const p = new URLSearchParams();
@@ -74,7 +85,8 @@ export default function ContextPage() {
         Company Context
       </PageTitle>
       <div className="flex flex-col gap-4">
-        <Compose onPosted={load} founder={founder} />
+        {startKind && !founder ? null : <Compose onPosted={load} founder={founder} />}
+        {startKind && !founder ? <Compose key="correction" onPosted={load} initialKind={startKind} /> : null}
         <div className="flex flex-wrap gap-2">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className={`${field} min-w-40 flex-1`} />
           <select value={kind} onChange={(e) => setKind(e.target.value)} className={field}>
@@ -95,11 +107,13 @@ export default function ContextPage() {
   );
 }
 
-function Compose({ onPosted, founder }: { onPosted: () => void; founder?: boolean }) {
+function Compose({ onPosted, founder, initialKind }: { onPosted: () => void; founder?: boolean; initialKind?: string }) {
   const [open, setOpen] = useState(!founder);
   const [body, setBody] = useState("");
   const [title, setTitle] = useState("");
-  const [kind, setKind] = useState("context");
+  const [kind, setKind] = useState(initialKind ?? "context");
+  const correction = kind === CORRECTION;
+  const kinds = Object.entries(KIND).filter(([v]) => !(founder && v === CORRECTION));
   const [tags, setTags] = useState("");
   const [visibility, setVisibility] = useState<"everyone" | "bimad">("everyone");
   const [files, setFiles] = useState<File[]>([]);
@@ -117,7 +131,7 @@ function Compose({ onPosted, founder }: { onPosted: () => void; founder?: boolea
     let post: Post;
     try {
       post = await api.post<Post>("/hub", {
-        kind, body, title: title.trim() || null, visibility,
+        kind, body, title: title.trim() || null, visibility: correction ? "bimad" : visibility,
         tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
       });
     } catch (err) { setError((err as Error).message); setBusy(false); return; }
@@ -125,29 +139,33 @@ function Compose({ onPosted, founder }: { onPosted: () => void; founder?: boolea
     for (const f of files) {
       try { await upload(post.id, f); } catch (err) { failed.push((err as Error).message); }
     }
-    setBody(""); setTitle(""); setTags(""); setFiles([]); setKind("context");
+    setBody(""); setTitle(""); setTags(""); setFiles([]); setKind(initialKind ?? "context");
     setBusy(false);
     if (failed.length) setError(`Posted, but some files did not upload. ${failed.join(" ")}`);
-    else setDone(visibility === "bimad" ? "Shared with Bimad." : "Shared with everyone.");
+    else setDone(correction ? "Sent to Bimad for approval. You will be told when Bimad decides." : visibility === "bimad" ? "Shared with Bimad." : "Shared with everyone.");
     if (founder) setOpen(false);
     onPosted();
   }
 
   return (
-    <Card title="Share context">
+    <Card title={correction ? "Correct my profile" : "Share context"}>
       <form className="flex flex-col gap-2" onSubmit={submit}>
         <textarea value={body} onChange={(e) => setBody(e.target.value)} required minLength={3} maxLength={8000} rows={4}
-          placeholder="What happened, what you heard or noticed, an idea, a concern. Anything the company should know." className={field} />
+          placeholder={correction
+            ? "What is wrong or missing in your job profile: a responsibility you carry, a detail to fix, more about the work you actually do."
+            : "What happened, what you heard or noticed, an idea, a concern. Anything the company should know."} className={field} />
         <div className="flex flex-wrap gap-2">
           <select value={kind} onChange={(e) => setKind(e.target.value)} className={field}>
-            {Object.entries(KIND).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            {kinds.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
           <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="Short title (optional)" className={`${field} min-w-40 flex-1`} />
         </div>
         <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags, comma separated (optional), e.g. client x, lagos" className={field} />
         <input type="file" multiple onChange={(e) => setFiles(Array.from(e.target.files ?? []))} className="text-sm" />
         {files.length ? <p className="text-xs text-muted">{files.map((f) => `${f.name} (${size(f.size)})`).join(", ")}</p> : null}
-        {founder ? null : (
+        {correction ? (
+          <p className="rounded bg-warn/10 px-2 py-1 text-sm">Only Bimad sees a profile correction. Bimad approves or declines it and updates your profile.</p>
+        ) : founder ? null : (
           <fieldset className="flex flex-col gap-1 text-sm">
             <legend className="mb-1 font-medium">Who sees this</legend>
             <label className="flex items-center gap-2">
@@ -196,6 +214,7 @@ function PostCard({ p, founder, curator, mine, onChange }: { p: Post; founder: b
           {p.status === "archived" ? " · archived" : ""}
         </p>
         {privateNote ? <p className="mb-2 inline-block rounded bg-warn/10 px-2 py-0.5 text-xs">{privateNote}</p> : null}
+        {p.kind === CORRECTION ? <Review p={p} founder={founder} onChange={onChange} /> : null}
         <p className="whitespace-pre-line text-sm">{p.body}</p>
         {p.files.length ? (
           <ul className="mt-2 flex flex-col gap-1">
@@ -236,6 +255,35 @@ function PostCard({ p, founder, curator, mine, onChange }: { p: Post; founder: b
           ) : null}
         </div>
       </Card>
+    </div>
+  );
+}
+
+function Review({ p, founder, onChange }: { p: Post; founder: boolean; onChange: (p: Post) => void }) {
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const label = p.review_status === "approved" ? "Approved" : p.review_status === "declined" ? "Declined" : "Waiting for Bimad";
+  async function decide(decision: "approved" | "declined") {
+    setError(null);
+    try { onChange(await api.post<Post>(`/hub/${p.id}/review`, { decision, note: note.trim() || null })); } catch (err) { setError((err as Error).message); }
+  }
+  return (
+    <div className="mb-2 flex flex-col gap-2">
+      <p className="text-xs">
+        <span className={`rounded px-2 py-0.5 ${p.review_status === "approved" ? "bg-ok/10 text-ok" : p.review_status === "declined" ? "bg-risk/10 text-risk" : "bg-warn/10"}`}>{label}</span>
+        {p.review_note ? <span className="ml-2 text-muted">Bimad: {p.review_note}</span> : null}
+      </p>
+      {founder && p.review_status === "pending" ? (
+        <div className="flex flex-col gap-2 rounded-md bg-canvas p-3">
+          <a href={`/profile?user=${p.author_id}`} className="self-start text-sm text-brand underline">Open {p.author_name}&apos;s profile to make the change</a>
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="Note to the author (optional)" className={field} />
+          <div className="flex gap-2">
+            <Button type="button" onClick={() => void decide("approved")}>Approve</Button>
+            <Button type="button" variant="danger" onClick={() => void decide("declined")}>Decline</Button>
+          </div>
+          <ErrorNote message={error} />
+        </div>
+      ) : null}
     </div>
   );
 }

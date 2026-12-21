@@ -5,7 +5,7 @@ import { Button, ErrorNote } from "@/components/form";
 import { Card, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 
-type Hat = { id: string; key: string; name: string; owner_id: string | null; owner_name: string | null; backup_id: string | null; backup_name: string | null };
+type Hat = { id: string; key: string; name: string; owner_id: string | null; owner_name: string | null; backup_id: string | null; backup_name: string | null; weight: "primary" | "secondary" | null };
 type User = { id: string; full_name: string; status: string; role: string };
 
 const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
@@ -40,7 +40,7 @@ function AreaTools({ h, onChange, onError }: { h: Hat; onChange: () => void; onE
     }
   }
   return (
-    <div className="sm:col-span-3">
+    <div className="sm:col-span-4">
       <button onClick={toggle} className="text-xs text-brand underline">{open ? "Close" : "Questions and settings"}</button>
       {open && qs ? (
         <div className="mt-2 flex flex-col gap-3 rounded-md bg-canvas p-3">
@@ -89,12 +89,12 @@ export default function Responsibilities() {
   }, []);
   useEffect(load, [load]);
 
-  async function save(h: Hat, owner: string, backup: string) {
+  async function save(h: Hat, owner: string, backup: string, weight: string = h.weight ?? "primary") {
     setError(null);
     setSaved(null);
     if (!owner) return;
     try {
-      await api.put(`/hats/${h.id}/assignment`, { owner_id: owner, backup_id: backup || null });
+      await api.put(`/hats/${h.id}/assignment`, { owner_id: owner, backup_id: backup || null, weight });
       setSaved(h.name);
       load();
     } catch (e) {
@@ -105,7 +105,7 @@ export default function Responsibilities() {
   const select = "rounded-md border border-line bg-surface px-2 py-1 text-sm";
   return (
     <>
-      <PageTitle sub="One owner and one backup for each area. The backup answers its questions when the owner is away.">
+      <PageTitle sub="One owner and one backup for each area. The backup answers its questions when the owner is away. Mark each area primary or secondary for its owner.">
         Responsibility areas
       </PageTitle>
       <ErrorNote message={error} />
@@ -114,7 +114,7 @@ export default function Responsibilities() {
       <Card title={`${hats.filter((h) => h.owner_id).length} of ${hats.length} assigned`}>
         <ul className="divide-y divide-line">
           {hats.map((h) => (
-            <li key={h.id} className="grid gap-2 py-3 sm:grid-cols-[1fr_10rem_10rem] sm:items-center">
+            <li key={h.id} className="grid gap-2 py-3 sm:grid-cols-[1fr_10rem_10rem_8rem] sm:items-center">
               <span className="font-medium">{h.name}</span>
               <label className="flex flex-col text-xs text-muted">
                 Owner
@@ -129,6 +129,14 @@ export default function Responsibilities() {
                   onChange={(e) => save(h, h.owner_id ?? "", e.target.value)}>
                   <option value="">None</option>
                   {people.filter((p) => p.id !== h.owner_id).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+                </select>
+              </label>
+              <label className="flex flex-col text-xs text-muted">
+                For the owner
+                <select className={select} value={h.weight ?? "primary"} disabled={!h.owner_id}
+                  onChange={(e) => save(h, h.owner_id ?? "", h.backup_id ?? "", e.target.value)}>
+                  <option value="primary">Primary</option>
+                  <option value="secondary">Secondary</option>
                 </select>
               </label>
               <AreaTools h={h} onChange={load} onError={setError} />
