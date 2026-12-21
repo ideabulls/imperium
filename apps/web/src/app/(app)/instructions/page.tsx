@@ -7,7 +7,7 @@ import { Card, Empty, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmtDay, fmtTime } from "@/lib/tasks";
 
-type Item = { id: string; kind: string; text: string; task_id: string | null; task_number: number | null; source: string; added_after_release: boolean };
+type Item = { id: string; kind: string; text: string; task_id: string | null; task_number: number | null; initiative_number?: number | null; source: string; added_after_release: boolean };
 type Sheet = { id: string; day: string; status: string; released_at: string | null; read_at: string | null; items: Item[] };
 type OpenTask = { id: string; number: number; title: string; state: string; due_on: string | null; overdue: boolean };
 type Row = { user_id: string; full_name: string; working: boolean; checkin_id: string | null; checkin_status: string; sheet: Sheet | null; open_tasks: OpenTask[] };
@@ -54,6 +54,7 @@ function Composer({ row, day, onChange }: { row: Row; day: string; onChange: () 
               <span>
                 <span className="mr-2 text-xs font-medium uppercase text-muted">{KIND[i.kind]}</span>
                 {i.task_number ? <span className="text-muted">#{i.task_number} </span> : null}
+                {i.initiative_number ? <span className="text-xs text-brand">S-{i.initiative_number} </span> : null}
                 {i.text}
                 {i.source === "ai" ? <span className="ml-2 text-xs text-muted">(approved draft)</span> : null}
                 {i.added_after_release ? <span className="ml-2 text-xs text-warn">added after release</span> : null}
@@ -144,7 +145,7 @@ function MyInstructions() {
             {sheet.items.map((i) => (
               <li key={i.id} className="text-sm">
                 <span className="block text-xs font-medium uppercase tracking-wide text-muted">
-                  {KIND[i.kind]}{i.task_number ? ` · task #${i.task_number}` : ""}{i.added_after_release ? " · added later" : ""}
+                  {KIND[i.kind]}{i.task_number ? ` · task #${i.task_number}` : ""}{i.initiative_number ? ` · S-${i.initiative_number}` : ""}{i.added_after_release ? " · added later" : ""}
                 </span>
                 {i.task_id ? <a className="underline" href={`/tasks/${i.task_id}`}>{i.text}</a> : i.text}
               </li>

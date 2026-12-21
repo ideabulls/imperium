@@ -21,8 +21,9 @@ const field = "rounded-md border border-line bg-surface px-3 py-2 text-sm";
 const KIND: Record<string, string> = {
   context: "Context", happening: "Happening", experience: "Experience", idea: "Idea",
   concern: "Concern", discussion: "Discussion", lesson: "Lesson learned", question: "Question",
-  profile_update: "Profile correction",
+  profile_update: "Profile correction", strategic_input: "Strategic input",
 };
+const STRATEGIC = "strategic_input";
 const CORRECTION = "profile_update";
 
 async function upload(postId: string, file: File): Promise<void> {
@@ -58,7 +59,7 @@ export default function ContextPage() {
   const [startKind, setStartKind] = useState<string | null>(null);
   useEffect(() => {
     const k = new URLSearchParams(window.location.search).get("kind");
-    if (k === CORRECTION) {
+    if (k === CORRECTION || k === STRATEGIC) {
       setStartKind(k);
       setKind(k);
     }
@@ -85,8 +86,8 @@ export default function ContextPage() {
         Company Context
       </PageTitle>
       <div className="flex flex-col gap-4">
-        {startKind && !founder ? null : <Compose onPosted={load} founder={founder} />}
-        {startKind && !founder ? <Compose key="correction" onPosted={load} initialKind={startKind} /> : null}
+        {startKind === CORRECTION && !founder ? null : <Compose key={founder && startKind === STRATEGIC ? "strategic" : "compose"} onPosted={load} founder={founder} initialKind={founder && startKind === STRATEGIC ? startKind : undefined} />}
+        {startKind === CORRECTION && !founder ? <Compose key="correction" onPosted={load} initialKind={startKind} /> : null}
         <div className="flex flex-wrap gap-2">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className={`${field} min-w-40 flex-1`} />
           <select value={kind} onChange={(e) => setKind(e.target.value)} className={field}>
@@ -108,12 +109,14 @@ export default function ContextPage() {
 }
 
 function Compose({ onPosted, founder, initialKind }: { onPosted: () => void; founder?: boolean; initialKind?: string }) {
-  const [open, setOpen] = useState(!founder);
+  const [open, setOpen] = useState(!founder || !!initialKind);
   const [body, setBody] = useState("");
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState(initialKind ?? "context");
   const correction = kind === CORRECTION;
-  const kinds = Object.entries(KIND).filter(([v]) => !(founder && v === CORRECTION));
+  // Staff send profile corrections; only Bimad adds strategic input (always private).
+  const kinds = Object.entries(KIND).filter(([v]) => (founder ? v !== CORRECTION : v !== STRATEGIC));
+  const strategic = kind === STRATEGIC;
   const [tags, setTags] = useState("");
   const [visibility, setVisibility] = useState<"everyone" | "bimad">("everyone");
   const [files, setFiles] = useState<File[]>([]);
@@ -131,7 +134,7 @@ function Compose({ onPosted, founder, initialKind }: { onPosted: () => void; fou
     let post: Post;
     try {
       post = await api.post<Post>("/hub", {
-        kind, body, title: title.trim() || null, visibility: correction ? "bimad" : visibility,
+        kind, body, title: title.trim() || null, visibility: correction || strategic ? "bimad" : visibility,
         tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
       });
     } catch (err) { setError((err as Error).message); setBusy(false); return; }
@@ -142,7 +145,7 @@ function Compose({ onPosted, founder, initialKind }: { onPosted: () => void; fou
     setBody(""); setTitle(""); setTags(""); setFiles([]); setKind(initialKind ?? "context");
     setBusy(false);
     if (failed.length) setError(`Posted, but some files did not upload. ${failed.join(" ")}`);
-    else setDone(correction ? "Sent to Bimad for approval. You will be told when Bimad decides." : visibility === "bimad" ? "Shared with Bimad." : "Shared with everyone.");
+    else setDone(correction ? "Sent to Bimad for approval. You will be told when Bimad decides." : strategic ? "Saved. Imperium reads it in the next strategy review." : visibility === "bimad" ? "Shared with Bimad." : "Shared with everyone.");
     if (founder) setOpen(false);
     onPosted();
   }
@@ -165,6 +168,8 @@ function Compose({ onPosted, founder, initialKind }: { onPosted: () => void; fou
         {files.length ? <p className="text-xs text-muted">{files.map((f) => `${f.name} (${size(f.size)})`).join(", ")}</p> : null}
         {correction ? (
           <p className="rounded bg-warn/10 px-2 py-1 text-sm">Only Bimad sees a profile correction. Bimad approves or declines it and updates your profile.</p>
+        ) : strategic ? (
+          <p className="rounded bg-brand/10 px-2 py-1 text-sm">Private to you. Imperium reads strategic input in every strategy review: market news, a conversation, a goal or a hunch.</p>
         ) : founder ? null : (
           <fieldset className="flex flex-col gap-1 text-sm">
             <legend className="mb-1 font-medium">Who sees this</legend>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button, ErrorNote } from "@/components/form";
+import { StrategyCard } from "@/components/strategy-card";
 import { Card, Empty, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmtDay, fmtTime } from "@/lib/tasks";
@@ -111,7 +112,9 @@ function Approvals() {
       {lows.length ? <Button variant="plain" onClick={batch}>Approve all {lows.length} low-risk items</Button> : null}
       {[...groups.entries()].map(([k, ds]) => (
         <Card key={k} title={k}>
-          <ul className="divide-y divide-line">{ds.map((d) => <DraftCard key={d.id} d={d} onDone={load} />)}</ul>
+          <ul className="divide-y divide-line">{ds.map((d) => d.capability_key === "strategy.propose"
+            ? <StrategyCard key={d.id} d={d} onDone={load} />
+            : <DraftCard key={d.id} d={d} onDone={load} />)}</ul>
         </Card>
       ))}
     </div>

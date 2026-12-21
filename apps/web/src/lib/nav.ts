@@ -13,6 +13,7 @@ export const NAV: NavItem[] = [
   { href: "/context", label: "Context", roles: ["founder", "employee", "manager"] },
   { href: "/instructions", label: "Instructions", roles: ["founder", "employee", "manager"] },
   { href: "/tasks", label: "Tasks", roles: ["founder", "employee", "manager"] },
+  { href: "/strategy", label: "Strategy", roles: ["founder", "employee", "manager"] },
   { href: "/objectives", label: "Objectives", roles: ["founder", "employee", "manager"] },
   { href: "/meetings", label: "Meetings", roles: ["founder", "employee", "manager"] },
   { href: "/brain", label: "Brain", roles: ["founder", "employee", "manager"] },

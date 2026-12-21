@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
@@ -90,6 +91,9 @@ export default function TaskPage() {
       <PageTitle sub={`Task #${t.number}`}>{t.title}</PageTitle>
       <div className="flex flex-col gap-4">
         <ErrorNote message={error} />
+        {t.initiative_id ? (
+          <Link href={`/strategy?id=${t.initiative_id}`} className="text-sm text-brand underline">Part of strategy S-{t.initiative_number}</Link>
+        ) : null}
         <Card title="Status">
           <p className="mb-3 flex flex-wrap items-center gap-2 text-sm">
             <span className={`rounded px-2 py-0.5 font-medium ${STATE_TONE[s] ?? "bg-brand/10 text-brand"}`}>{STATE_LABEL[s] ?? s}</span>

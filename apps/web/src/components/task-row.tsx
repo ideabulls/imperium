@@ -8,6 +8,7 @@ export function TaskRow({ t, showOwner = false }: { t: Task; showOwner?: boolean
         <span className="flex items-start justify-between gap-2">
           <span className="text-sm font-medium">
             <span className="text-muted">#{t.number}</span> {t.title}
+            {t.initiative_number ? <span className="ml-1 rounded bg-brand/10 px-1 text-xs text-brand">S-{t.initiative_number}</span> : null}
           </span>
           {t.priority === "urgent" || t.priority === "high" ? (
             <span className="shrink-0 rounded bg-risk/10 px-1.5 text-xs font-medium text-risk">{t.priority}</span>

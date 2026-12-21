@@ -14,6 +14,8 @@ export type Task = {
   source: string;
   objective_id: string | null;
   objective_title: string | null;
+  initiative_id: string | null;
+  initiative_number: number | null;
   meeting_id: string | null;
   due_on: string | null;
   original_due_on: string | null;
