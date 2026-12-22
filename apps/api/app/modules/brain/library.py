@@ -15,6 +15,7 @@ from uuid import UUID
 
 import asyncpg
 
+from app.modules.brain.hub import find_posts
 from app.modules.brain.knowledge import search
 
 _ACRONYMS = {"IT", "US", "WHO"}  # words with another meaning in small letters
@@ -83,7 +84,10 @@ async def find_reusable(
              from ai.approved_answers a
              left join ai.drafts d on d.id = a.source_draft_id
              left join knowledge.questions q on q.id = d.record_id
-            order by a.created_at desc"""
+            where not a.founder_only
+               or exists (select 1 from core.users u where u.id = $1 and u.role = 'founder')
+            order by a.created_at desc""",
+        asker,
     )
     same = [r for r in rows if canonical(r["question"]) == canon]
     if words & _PERSONAL:
@@ -112,7 +116,8 @@ async def _sources_unchanged(conn: asyncpg.Connection, answer_id: UUID) -> bool:
             where a.id = $1""",
         answer_id,
     )
-    if r is None or r["status"] != "active":
+    # Advice depends on the state of the company that day, so it is never given again.
+    if r is None or r["status"] != "active" or r["body"].get("advice"):
         return False
     try:
         ids = {UUID(str(i)) for i in r["body"].get("used_ids") or r["unit_ids"]}
@@ -127,6 +132,11 @@ async def _sources_unchanged(conn: asyncpg.Connection, answer_id: UUID) -> bool:
            select id from work.decisions
             where id = any($1::uuid[]) and status = 'active'
               and coalesce(confirmed_at, created_at) <= $2
+           union all
+           select p.id from knowledge.hub_posts p
+            where p.id = any($1::uuid[]) and p.status <> 'archived' and p.updated_at <= $2
+              and not exists (select 1 from knowledge.hub_comments c
+                               where c.post_id = p.id and c.created_at > $2)
            union all
            select h.id from core.hats h
             where h.id = any($1::uuid[]) and h.status = 'active'
@@ -156,7 +166,9 @@ async def _sources_unchanged(conn: asyncpg.Connection, answer_id: UUID) -> bool:
 
 
 async def _newer_evidence(conn: asyncpg.Connection, question: str, since: datetime) -> bool:
-    """Would a fresh answer now be based on knowledge or decisions approved since?"""
+    """Would a fresh answer now be based on something shared or approved since?"""
+    if any(p["changed_at"] > since for p in await find_posts(conn, question, private=False)):
+        return True
     ids = [h.id for h in await search(conn, question, limit=8) if h.kind != "answer"]
     return bool(
         await conn.fetchval(

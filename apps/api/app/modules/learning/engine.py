@@ -212,6 +212,8 @@ async def _knowledge_used(conn: asyncpg.Connection, a: datetime, b: datetime) ->
         for r in await conn.fetch(
             """select id, title from knowledge.units where id = any($1::uuid[])
                union all select id, 'Decision: ' || title from work.decisions
+                where id = any($1::uuid[])
+               union all select id, 'Shared: ' || title from knowledge.hub_posts
                 where id = any($1::uuid[])""",
             every,
         )

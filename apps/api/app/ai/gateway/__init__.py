@@ -21,6 +21,7 @@ CAPABILITIES: dict[str, int] = {
     "analysis.daily": 1,
     "task.suggest": 3,
     "ask.answer": 1,
+    "ask.advice": 1,  # a question that needs judgement, from the whole picture
     "memory.test": 1,  # the same answers as ask.answer, only for Bimad to mark
     "report.weekly": 1,
     "sales.discover": 1,
@@ -35,6 +36,7 @@ SEARCH_USD_MICROS = 10_000
 SUB_CAPS: dict[str, tuple[str, float]] = {
     "sales.": ("sales_intel_monthly_cap_usd", 35.0),
     "strategy.": ("strategy_monthly_cap_usd", 15.0),
+    "ask.advice": ("advice_monthly_cap_usd", 25.0),
 }
 
 # USD micros per token (input, output). Unknown models are priced as Opus.

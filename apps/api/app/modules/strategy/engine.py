@@ -303,9 +303,7 @@ async def evidence_pack(
                 """select p.id, p.kind, u.full_name, p.title, p.body, p.visibility, p.created_at
                      from knowledge.hub_posts p join core.users u on u.id = p.author_id
                     where p.kind <> 'profile_update' and p.status <> 'archived'
-                      and (p.created_at >= $1 or p.kind = 'strategic_input')
-                    order by (p.kind = 'strategic_input') desc, p.created_at desc limit 60""",
-                since,
+                    order by (p.kind = 'strategic_input') desc, p.created_at desc limit 60"""
             ),
             start=1,
         )
