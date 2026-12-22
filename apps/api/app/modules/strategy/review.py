@@ -18,7 +18,7 @@ from app.core import clock, db
 from app.modules.strategy import history
 from app.modules.strategy.engine import _setting, _staff, evidence_pack
 from app.modules.strategy.history import cut
-from app.modules.strategy.note import _clean, _with_ref, sources
+from app.modules.strategy.note import _with_ref, clean_ref, sources
 from app.modules.strategy.questions import quotes_private
 
 log = structlog.get_logger()
@@ -192,10 +192,10 @@ async def _judge(day: date, running: list[dict[str, Any]]) -> tuple[int, int]:
     said = tasks = 0
     async with db.transaction() as conn:
         for r in res.parsed.reviews:
-            i = by_ref.pop(_clean(r.ref), None)
+            i = by_ref.pop(clean_ref(r.ref), None)
             if i is None:
                 continue
-            used = {known[x]["id"]: known[x] for x in map(_clean, r.refs) if x in known}
+            used = {known[x]["id"]: known[x] for x in map(clean_ref, r.refs) if x in known}
             await conn.execute(
                 """update work.initiative_reviews set summary = $3, advice = $4, assumptions = $5,
                           sources = $6 where initiative_id = $1 and day = $2""",

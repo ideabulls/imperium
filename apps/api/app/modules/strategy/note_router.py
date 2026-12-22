@@ -12,7 +12,7 @@ from app.core import clock, db
 from app.core.audit import write_audit
 from app.core.errors import ApiError
 from app.core.security import Founder
-from app.modules.strategy import questions
+from app.modules.strategy import cases, questions
 from app.modules.strategy.router import Requested, enqueue
 
 router = APIRouter(prefix="/strategy", tags=["strategy"])
@@ -256,3 +256,57 @@ async def propose(hid: UUID, user: Founder, request: Request, tasks: BackgroundT
         "While facts are missing, prefer a small, cheap test with a clear measure."
     )
     return await enqueue({"idea": idea, "hypothesis_id": str(hid)}, user, request, tasks)
+
+
+# The reasoning test ---------------------------------------------------------------
+
+
+class CaseResult(BaseModel):
+    key: str
+    title: str
+    expect: str
+    passed: bool
+    said: list[str]
+    records: list[str]
+
+
+class ReasoningTest(BaseModel):
+    status: Literal["none", "running", "ready", "stopped"]
+    reason: str | None = None
+    finished_at: datetime | None = None
+    cost_usd: float = 0
+    total: int = len(cases.CASES)
+    cases: list[CaseResult] = Field(default_factory=list)
+
+
+async def _test() -> ReasoningTest:
+    r = await cases.last()
+    if not r:
+        return ReasoningTest(status="none")
+    if r["status"] == "running" and not _writing(r):
+        r |= {"status": "stopped", "reason": "It was interrupted"}
+    return ReasoningTest(**r)
+
+
+@router.get("/test", response_model=ReasoningTest)
+async def reasoning_test(_: Founder) -> ReasoningTest:
+    return await _test()
+
+
+@router.post("/test/run", response_model=ReasoningTest, status_code=202)
+async def run_reasoning_test(
+    user: Founder, request: Request, tasks: BackgroundTasks
+) -> ReasoningTest:
+    from app.jobs.runner import run_jobs
+
+    if (await _test()).status == "running":
+        raise ApiError(409, "running", "The test is already running")
+    async with db.transaction() as conn:
+        jid = await conn.fetchval(
+            """insert into ops.jobs (kind, payload, max_attempts)
+               values ('strategy.test', '{}'::jsonb, 1) returning id"""
+        )
+        await write_audit(conn, user.actor(request), "strategy.test_requested", "job", jid)
+    await cases.start()
+    tasks.add_task(run_jobs, 300)
+    return await _test()
