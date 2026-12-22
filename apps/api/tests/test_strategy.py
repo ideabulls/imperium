@@ -2,6 +2,7 @@
 visible to their members without founder-only fields; status changes."""
 
 import json
+from datetime import date, timedelta
 from typing import Any
 
 import asyncpg
@@ -350,3 +351,120 @@ def test_strategy_has_its_own_cap(api: TestClient, database: str) -> None:
             db._pool = app_pool
 
     assert asyncio.run(go()) == 15.0
+
+
+def test_evidence_covers_four_weeks_outcomes_and_old_records(
+    api: TestClient, database: str
+) -> None:
+    """Gap analysis 2026-12-22: busy reporters pushed out older reports, and nothing
+    said how earlier strategies, tasks and decisions had turned out."""
+    import asyncio
+
+    import asyncpg
+
+    from app.core import db
+    from app.modules.strategy.engine import _same_subject, evidence_pack
+
+    f = founder_session(api)["access_token"]
+    joy, _ = staff(api, f, "Joy")
+    abdul, _ = staff(api, f, "Abdul")
+    day = date(2027, 2, 13)
+
+    async def go() -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+        await db.open_pool(database)
+        try:
+            async with db.transaction() as c:
+                for back in range(1, 28):
+                    for uid in (joy, abdul):
+                        await _day(c, uid, day - timedelta(days=back), 20 if uid == joy else 2)
+                await c.execute(
+                    """insert into work.checkins (user_id, day, status)
+                       values ($1::uuid, '2026-06-01', 'submitted')""",
+                    abdul,
+                )
+                await _answer(c, abdul, date(2026, 6, 1), "Two buyers want cheap energy meters", 0)
+                await c.execute(
+                    """insert into work.tasks (title, owner_id, state, proof, helped, verified_at)
+                       values ('Call the ministry', $1::uuid, 'verified', 'Letter signed',
+                               'yes', now()),
+                              ('Print flyers', $1::uuid, 'cancelled', null, null, null)""",
+                    joy,
+                )
+                await c.execute(
+                    """insert into work.decisions (title, decision, decided_on, status,
+                               reversed_reason)
+                       values ('Lagos fair', 'Book a stand', '2027-02-01', 'reversed',
+                               'Too costly')"""
+                )
+                oid = await c.fetchval(
+                    "insert into work.objectives (quarter, title) values ('2027-Q1', 'Grow') "
+                    "returning id"
+                )
+                await c.execute(
+                    """insert into work.initiatives (title, category, objective_id, lead_id,
+                               justification, starts_on, review_on, ends_on, status,
+                               outcome_note, closed_at, benefit_amount, benefit_currency)
+                       values ('Event push', 'new_business', $1, $2::uuid, 'Fairs', '2027-01-01',
+                               '2027-01-15', '2027-02-01', 'failed', 'No client came',
+                               now(), 500000, 'NGN')""",
+                    oid,
+                    joy,
+                )
+                await c.execute(
+                    """insert into ai.drafts (capability_key, title, body, status, decided_at,
+                               reject_reason, mistake_type)
+                       values ('strategy.propose', 'Strategy: open Abuja', '{}', 'rejected',
+                               now(), 'No budget', 'not_useful')"""
+                )
+                facts, refs = await evidence_pack(c, day)
+                older = await _same_subject(c, "energy monitoring", refs["records"])
+                return facts, refs, older
+        finally:
+            await db.close_pool()
+
+    async def _answer(c: asyncpg.Connection, uid: str, d: date, text: str, order: int) -> None:
+        await c.execute(
+            """insert into work.checkin_items (checkin_id, kind, prompt, answer, sort_order)
+               select id, 'core', 'What happened?', $3, $4 from work.checkins
+                where user_id = $1::uuid and day = $2""",
+            uid,
+            d,
+            {"value": text},
+            order,
+        )
+
+    async def _day(c: asyncpg.Connection, uid: str, d: date, answers: int) -> None:
+        await c.execute(
+            "insert into work.checkins (user_id, day, status) values ($1::uuid, $2, 'submitted')",
+            uid,
+            d,
+        )
+        # Joy writes ten times as much as Abdul.
+        for n in range(answers):
+            await _answer(c, uid, d, "x" * 250, n)
+        await _answer(c, uid, d, "Nothing.", 99)
+
+    facts, refs, older = asyncio.run(go())
+    answers = facts["checkin_answers"]
+    assert min(a["day"] for a in answers if a["person"] == "Abdul") == "2027-01-17"
+    assert len([a for a in answers if a["person"] == "Joy"]) == 250
+    assert "Nothing." not in [a["answer"] for a in answers]
+    lengths = {a["day"]: len(a["answer"]) for a in answers}
+    assert lengths["2027-02-12"] == 250 and lengths["2027-01-17"] == 160
+
+    tasks = {t["title"]: t for t in facts["finished_tasks"]}
+    assert tasks["Call the ministry"]["proof"] == "Letter signed"
+    assert tasks["Call the ministry"]["recommendation_helped"] == "yes"
+    assert tasks["Print flyers"]["result"] == "cancelled"
+    assert facts["withdrawn_decisions"][0]["reason"] == "Too costly"
+    closed = facts["closed_initiatives"][0]
+    assert closed["what_happened"] == "No client came" and closed["result"] == "failed"
+    assert closed["expected_benefit"] == "NGN 500,000" and closed["actual_benefit"] is None
+    assert facts["rejected_proposals"][0]["reason"] == "No budget"
+    assert facts["active_initiatives"] == []
+
+    # Eight months old, and found again by its subject.
+    assert [(x["ref"], x["answer"]) for x in older] == [
+        ("X1", "Two buyers want cheap energy meters")
+    ]
+    assert refs["records"]["X1"][0] == "checkin_item"

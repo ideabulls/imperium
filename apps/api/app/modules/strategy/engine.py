@@ -1,6 +1,7 @@
 """Strategic Advisory Panel (capability strategy.propose).
 
-Builds an evidence pack from the last 4 weeks, asks Claude for up to
+Builds an evidence pack from the last 4 weeks, how earlier work turned out and
+older records on the same subject, asks Claude for up to
 strategy_max_proposals strategies ranked by growth and profitability (or, for
 "Test an idea", one strategy that builds or challenges Bimad's idea), and
 writes each valid proposal as a high-risk draft in the Verification Queue.
@@ -20,7 +21,10 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.ai import gateway
 from app.core import clock, db
+from app.modules.brain.hub import find_posts
 from app.modules.learning import recall
+from app.modules.strategy import history
+from app.modules.strategy.history import cut
 from app.modules.strategy.schemas import Category, StrategyProposal
 
 log = structlog.get_logger()
@@ -28,6 +32,11 @@ log = structlog.get_logger()
 CAPABILITY = "strategy.propose"
 WINDOW_DAYS = 28
 TEXT = 300  # characters kept per free-text answer
+OLDER_TEXT = 160  # and per answer older than RECENT_DAYS, so 4 weeks fit
+RECENT_DAYS = 10
+# Shared equally between the staff, so nobody's reports push out a colleague's.
+CHECKIN_ANSWERS = 500
+DAILY_LOGS = 150
 
 
 # What Claude returns -----------------------------------------------------------
@@ -109,7 +118,8 @@ class AIStrategies(BaseModel):
     note: str = Field(description="Gaps in the evidence or data Imperium lacks, one paragraph")
 
 
-SYSTEM = """You are the Strategic Advisory Panel of Imperium, the virtual executive layer of
+SYSTEM = (
+    """You are the Strategic Advisory Panel of Imperium, the virtual executive layer of
 Afroshine, a Nigerian company of under 10 staff led by its founder Bimad. Propose strategies
 that grow revenue and profit. Rank proposals by expected benefit relative to cost and risk.
 
@@ -130,14 +140,15 @@ Rules:
 - Daily Log entries are private to Bimad. You may cite them as evidence, but never quote or
   reveal them in task titles or definitions of done, which staff will read.
 - Money is in its own currency, never converted. Write plainly and briefly."""
+    + history.RULES
+)
 
 
 # Evidence pack ----------------------------------------------------------------------
 
 
 def _cut(v: Any, n: int = TEXT) -> str:
-    s = " ".join(str(v or "").split())
-    return s if len(s) <= n else s[: n - 1] + "…"
+    return cut(v, n)
 
 
 async def evidence_pack(
@@ -146,6 +157,7 @@ async def evidence_pack(
     """The facts Claude reads, plus ref maps: objective ref -> id, and every
     ref -> (record type, id) so evidence stays traceable after this run."""
     since = day - timedelta(days=WINDOW_DAYS)
+    recent = day - timedelta(days=RECENT_DAYS)
     records: dict[str, tuple[str, UUID]] = {}
     refs: dict[str, Any] = {"objectives": {}, "records": records}
 
@@ -225,6 +237,8 @@ async def evidence_pack(
         )
     ]
 
+    staff = max(len(people), 1)
+
     initiatives = [
         {
             "ref": ref_for(r["ref"], "initiative", r["id"]),
@@ -248,18 +262,23 @@ async def evidence_pack(
             "day": str(r["day"]),
             "person": r["full_name"],
             "question": r["prompt"],
-            "answer": _cut((r["answer"] or {}).get("value")),
+            "answer": _cut(r["said"], TEXT if r["day"] >= recent else OLDER_TEXT),
         }
         for n, r in enumerate(
             await conn.fetch(
-                """select i.id, c.day, u.full_name, i.prompt, i.answer
-                     from work.checkin_items i join work.checkins c on c.id = i.checkin_id
-                     join core.users u on u.id = c.user_id
-                    where c.day >= $1 and i.answer is not null
-                      and i.answer ->> 'value' is not null
-                      and length(i.answer ->> 'value') > 3
-                    order by c.day desc limit 150""",
+                """select id, day, full_name, prompt, said
+                     from (select i.id, c.day, u.full_name, i.prompt, i.sort_order,
+                                  i.answer ->> 'value' as said,
+                                  row_number() over (partition by c.user_id
+                                                     order by c.day desc, i.sort_order) as n
+                             from work.checkin_items i join work.checkins c on c.id = i.checkin_id
+                             join core.users u on u.id = c.user_id
+                            where c.day >= $1 and length(i.answer ->> 'value') > 3
+                              and lower(btrim(i.answer ->> 'value', ' .')) not in
+                                  ('none', 'nothing', 'nil', 'not applicable')) x
+                    where n <= $2 order by day desc, full_name, sort_order""",
                 since,
+                CHECKIN_ANSWERS // staff,
             ),
             start=1,
         )
@@ -271,18 +290,23 @@ async def evidence_pack(
             "founder_only": True,
             "day": str(r["day"]),
             "person": r["full_name"],
-            "did": _cut(r["did"]),
-            "blocked": _cut(r["blocked"]),
-            "need": _cut(r["need"]),
-            "learned": _cut(r["learned"]),
+            **{
+                k: _cut(r[k], TEXT if r["day"] >= recent else OLDER_TEXT)
+                for k in ("did", "blocked", "need", "learned")
+                if r[k]
+            },
         }
         for n, r in enumerate(
             await conn.fetch(
-                """select l.id, l.day, u.full_name, l.did, l.blocked, l.need, l.learned
-                     from work.daily_logs l join core.users u on u.id = l.user_id
-                    where l.day >= $1 and l.submitted_at is not null
-                    order by l.day desc limit 80""",
+                """select id, day, full_name, did, blocked, need, learned
+                     from (select l.*, u.full_name,
+                                  row_number() over (partition by l.user_id
+                                                     order by l.day desc) as n
+                             from work.daily_logs l join core.users u on u.id = l.user_id
+                            where l.day >= $1 and l.submitted_at is not null) x
+                    where n <= $2 order by day desc, full_name""",
                 since,
+                DAILY_LOGS // staff,
             ),
             start=1,
         )
@@ -295,12 +319,17 @@ async def evidence_pack(
             "person": r["full_name"],
             "title": r["title"],
             "text": _cut(r["body"], 600),
+            **({"replies": _cut(r["replies"], 400)} if r["replies"] else {}),
             "only_bimad": r["visibility"] == "bimad",
             "posted": str(r["created_at"].date()),
         }
         for n, r in enumerate(
             await conn.fetch(
-                """select p.id, p.kind, u.full_name, p.title, p.body, p.visibility, p.created_at
+                """select p.id, p.kind, u.full_name, p.title, p.body, p.visibility, p.created_at,
+                          (select string_agg(x.full_name || ': ' || h.body, ' | '
+                                             order by h.created_at)
+                             from knowledge.hub_comments h join core.users x on x.id = h.author_id
+                            where h.post_id = p.id) as replies
                      from knowledge.hub_posts p join core.users u on u.id = p.author_id
                     where p.kind <> 'profile_update' and p.status <> 'archived'
                     order by (p.kind = 'strategic_input') desc, p.created_at desc limit 60"""
@@ -318,11 +347,12 @@ async def evidence_pack(
             "due_on": str(r["due_on"]) if r["due_on"] else None,
             "slips": r["slip_count"],
             "blocked_reason": _cut(r["blocked_reason"], 200) or None,
+            "proof": _cut(r["proof"], 200) or None,
             "objective": r["objective"],
         }
         for r in await conn.fetch(
             """select t.id, t.number, t.title, u.full_name as owner, t.state::text as state,
-                      t.due_on, t.slip_count, t.blocked_reason, o.title as objective
+                      t.due_on, t.slip_count, t.blocked_reason, t.proof, o.title as objective
                  from work.tasks t left join core.users u on u.id = t.owner_id
                  left join work.objectives o on o.id = t.objective_id
                 where t.state not in ('verified', 'cancelled')
@@ -428,8 +458,35 @@ async def evidence_pack(
         "sales_companies": companies,
         "decisions": decisions,
         "approved_knowledge": knowledge,
-    }
+    } | await history.outcomes(conn, day, ref_for)
     return facts, refs
+
+
+async def _same_subject(
+    conn: asyncpg.Connection, subject: str, records: dict[str, tuple[str, UUID]]
+) -> list[dict[str, Any]]:
+    """Records about the subject that are too old for the pack, with a ref each."""
+    shown = {rid for _, rid in records.values()}
+    older = [("hub_post", p["id"], _post(p)) for p in await find_posts(conn, subject, private=True)]
+    older += await history.find_records(conn, subject)
+    out: list[dict[str, Any]] = []
+    for record, rid, fact in older:
+        if rid not in shown:
+            ref = f"X{len(out) + 1}"
+            records[ref] = (record, rid)
+            out.append({"ref": ref} | fact)
+    return out
+
+
+def _post(p: asyncpg.Record) -> dict[str, Any]:
+    return {
+        "person": p["person"],
+        "title": p["title"],
+        "text": _cut(p["body"], 600),
+        "replies": _cut(p["replies"], 400) or None,
+        "only_bimad": p["only_bimad"],
+        "posted": str(p["created_at"].date()),
+    }
 
 
 # Turning Claude's answer into queue drafts ---------------------------------------
@@ -529,6 +586,16 @@ async def run_review(
             return "strategy reviews are switched off"
         limit = 1 if idea else int(await _setting(conn, "strategy_max_proposals", 3))
         facts, refs = await evidence_pack(conn, day)
+        # What the review is about: the idea, or the objectives and Bimad's own inputs.
+        subject = idea or " ".join(
+            [o["title"] for o in facts["objectives"]]
+            + [
+                c["title"]
+                for c in facts["company_context_and_bimad_inputs"]
+                if c["kind"] == "strategic_input"
+            ][:10]
+        )
+        facts["older_records_on_the_subject"] = await _same_subject(conn, subject, refs["records"])
         memory = await recall.for_strategy(conn, day)
         if memory:
             facts |= memory.facts

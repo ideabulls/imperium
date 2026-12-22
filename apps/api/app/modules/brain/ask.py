@@ -28,6 +28,7 @@ from app.modules.brain.common import curator_ids, notify
 from app.modules.brain.hub import find_posts
 from app.modules.brain.knowledge import Hit, search
 from app.modules.brain.library import find_reusable
+from app.modules.strategy.history import find_records
 
 router = APIRouter(prefix="/ask", tags=["brain"])
 log = structlog.get_logger()
@@ -370,6 +371,8 @@ async def write_advice(
             if h.kind != "knowledge"
         ]
         matching += [("hub_post", p["id"], _post_fact(p)) for p in ev.posts]
+        if founder:
+            matching += await find_records(conn, question)
         areas = [_area_fact(x) for x in await conn.fetch(_AREAS, "")]
         facts, known = await picture(conn, matching, areas, founder, name)
     a, res = await advise(question, facts, founder, name, capability)
