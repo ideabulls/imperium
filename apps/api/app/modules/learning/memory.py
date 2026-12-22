@@ -1,12 +1,14 @@
-"""The memory test: 30 questions with verified answers.
+"""The memory test: 20 facts with their right answers, and 10 real business problems.
 
-Weekly search check (no AI): is the right record among the first 8 search results?
-Full run on days 1, 30, 60 and 90: Imperium answers every question the way it
-answers staff, and Bimad marks the answers. A run writes only to its own table: no
-question, knowledge gap, draft or approved answer comes from it."""
+Weekly check (no AI): is each fact in what Imperium would read for that question,
+wherever it was shared? Full run on days 1, 30, 60 and 90: Imperium answers every
+question the way it answers Bimad, who marks the facts and how useful the advice is.
+A run writes only to its own table: no question, knowledge gap, draft or approved
+answer comes from it."""
 
 import asyncio
 import re
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,61 +18,63 @@ import structlog
 
 from app.ai import gateway
 from app.core import db
-from app.modules.brain.ask import Evidence, compose, gather
+from app.modules.brain.ask import Evidence, compose, gather, write_advice
 from app.modules.brain.common import founder_id, notify
 from app.modules.brain.library import find_reusable
 
 log = structlog.get_logger()
 
-BANK_SIZE = 30
+SIZES = {"fact": 20, "problem": 10}
+BANK_SIZE = sum(SIZES.values())
 RUN_DAYS = (1, 30, 60, 90)
-AT_ONCE = 3  # answers written at the same time
-
-# Every record that may prove an answer, as staff can see it.
-RECORDS = """
-select 'knowledge' as kind, id, title, body as text, updated_at as changed_at
-  from knowledge.units where status = 'approved'
-union all
-select 'decision', id, title, decision, coalesce(confirmed_at, created_at)
-  from work.decisions where status = 'active'
-union all
-select 'area', h.id, h.name,
-       'Owner: ' || coalesce(o.full_name, 'nobody yet')
-         || coalesce(', backup: ' || b.full_name, ''),
-       coalesce((select max(e.occurred_at) from audit.events e
-                  where e.record_type = 'hat' and e.record_id = h.id), h.created_at)
-  from core.hats h
-  left join core.hat_assignments a on a.hat_id = h.id and a.ends_on is null
-  left join core.users o on o.id = a.owner_id
-  left join core.users b on b.id = a.backup_id
- where h.status = 'active'
-"""
+AT_ONCE = 4  # answers written at the same time
 
 
 async def bank(conn: asyncpg.Connection) -> list[asyncpg.Record]:
-    """The approved questions. record_title is null when no record proves the answer
-    now, because none was chosen or because it was retired or reversed since."""
     rows: list[asyncpg.Record] = await conn.fetch(
-        f"""select q.*, r.title as record_title from knowledge.test_questions q
-              left join ({RECORDS}) r on r.kind = q.record_kind and r.id = q.record_id
-             where q.status = 'approved' order by q.number"""
+        "select * from knowledge.test_questions where status = 'approved' order by number"
     )
     return rows
 
 
-def rank_of(ev: Evidence, record_id: UUID | None) -> int | None:
-    """Place of the right record in what Imperium was given, from 1. Areas are given
-    as one list after the search results."""
-    ids = [h.id for h in ev.hits] + [a["id"] for a in ev.areas]
-    return ids.index(record_id) + 1 if record_id in ids else None
-
-
-async def search_check(conn: asyncpg.Connection) -> list[tuple[asyncpg.Record, int | None]]:
-    out = []
-    for q in await bank(conn):
-        ev = await gather(conn, q["question"]) if q["record_title"] else None
-        out.append((q, rank_of(ev, q["record_id"]) if ev else None))
+def _records(ev: Evidence) -> list[tuple[str, str]]:
+    """Title and full text of everything Imperium would read for a question."""
+    out = [
+        (
+            u["title"],
+            " ".join(str(u[k] or "") for k in ("title", "body", "what_happened", "do_next_time")),
+        )
+        for u in ev.units
+    ]
+    out += [(h.title, f"{h.title} {h.snippet}") for h in ev.hits if h.kind != "knowledge"]
+    out += [
+        (f"{p['title']}, shared by {p['person']}", f"{p['title']} {p['body']} {p['replies'] or ''}")
+        for p in ev.posts
+    ]
+    # Every area is read for "who" questions; only the one asked about can hold the answer.
+    out += [
+        (f"{a['name']} (Areas)", f"{a['name']} {a['owner'] or ''} {a['backup'] or ''}")
+        for a in ev.areas
+        if a["named"]
+    ]
     return out
+
+
+def held_by(ev: Evidence, terms: list[str]) -> tuple[int, str] | None:
+    """The first record with every key word of the right answer: its place and title."""
+    for n, (title, text) in enumerate(_records(ev), 1):
+        if has_terms(text, terms):
+            return n, title
+    return None
+
+
+async def known_from(
+    conn: asyncpg.Connection, question: str, terms: list[str], private: bool
+) -> str | None:
+    """Where Imperium knows this from now, without AI. `private` also looks at what
+    only Bimad may see."""
+    found = held_by(await gather(conn, question, private=private), terms) if terms else None
+    return found[1] if found else None
 
 
 def _plain(text: str) -> str:
@@ -84,14 +88,14 @@ def has_terms(answer: str, terms: list[str]) -> bool:
     return bool(terms) and all(_plain(t) in plain for t in terms)
 
 
-def suggest(has_record: bool, found: bool, knows: bool, answer: str, terms: list[str]) -> str:
-    """A first mark for Bimad to confirm. "Outdated" needs judgement, so it is
-    never suggested."""
-    if not has_record:
-        return "unsupported" if knows else "coverage_gap"
+def suggest(known: bool, knows: bool, answer: str, terms: list[str]) -> str:
+    """A first mark for a fact, for Bimad to confirm. "Outdated" needs judgement, so it
+    is never suggested, and neither is a mark for advice."""
     if knows and has_terms(answer, terms):
         return "correct"
-    return "incorrect" if found else "retrieval_failure"
+    if known:
+        return "incorrect"
+    return "unsupported" if knows else "coverage_gap"
 
 
 # Runs ---------------------------------------------------------------------------
@@ -102,17 +106,17 @@ async def start(conn: asyncpg.Connection, label: str) -> UUID:
     run_id = uuid4()
     for q in await bank(conn):
         await conn.execute(
-            """insert into knowledge.test_results (run_id, run_label, question_id, topic, question,
-                   expected_answer, key_terms, record_title)
+            """insert into knowledge.test_results (run_id, run_label, question_id, kind, topic,
+                   question, expected_answer, key_terms)
                values ($1, $2, $3, $4, $5, $6, $7, $8)""",
             run_id,
             label,
             q["id"],
+            q["kind"],
             q["topic"],
             q["question"],
             q["expected_answer"],
             q["key_terms"],
-            q["record_title"],
         )
     await enqueue(conn, run_id)
     return run_id
@@ -125,46 +129,62 @@ async def enqueue(conn: asyncpg.Connection, run_id: UUID) -> None:
     )
 
 
-async def _answer(conn_free: asyncio.Semaphore, r: asyncpg.Record, founder: UUID) -> bool:
-    async with conn_free:
-        async with db.connection() as conn:
-            record_id = await conn.fetchval(
-                "select record_id from knowledge.test_questions where id = $1", r["question_id"]
-            )
-            ev = await gather(conn, r["question"])
-            lib = await find_reusable(conn, r["question"], founder)
-        rank = rank_of(ev, record_id) if r["record_title"] else None
-        mode, knows, answer, cost = "none", False, "", 0
-        if lib:
-            mode, knows, answer = "library", True, lib["answer"]
-        elif not ev.empty:
-            try:
-                a, res = await compose(r["question"], ev, "memory.test")
-            except gateway.AIRefused as e:
-                async with db.connection() as conn:
-                    await conn.execute(
-                        "update knowledge.test_results set status = 'failed', error = $2 "
-                        "where id = $1",
-                        r["id"],
-                        str(e)[:300],
-                    )
-                return False
-            mode, knows, answer, cost = "ai", a.answered, a.answer, res.cost_usd_micros
+@dataclass
+class Answer:
+    mode: str = "none"
+    knows: bool = False
+    text: str = ""
+    cost: int = 0
+    held: tuple[int, str] | None = None
+    suggested: str | None = None
+
+
+async def _fact(r: asyncpg.Record, founder: UUID) -> Answer:
+    async with db.connection() as conn:
+        ev = await gather(conn, r["question"], private=True)
+        lib = await find_reusable(conn, r["question"], founder)
+    out = Answer(held=held_by(ev, r["key_terms"]))
+    if lib:
+        out.mode, out.knows, out.text = "library", True, lib["answer"]
+    elif not ev.empty:
+        a, res = await compose(r["question"], ev, "memory.test")
+        out.mode, out.knows, out.text, out.cost = "ai", a.answered, a.answer, res.cost_usd_micros
+    out.suggested = suggest(out.held is not None, out.knows, out.text, r["key_terms"])
+    return out
+
+
+async def _problem(r: asyncpg.Record) -> Answer:
+    w = await write_advice(r["question"], True, "Bimad", "memory.test")
+    return Answer("ai", True, w.text, w.cost_usd_micros)
+
+
+async def _answer(free: asyncio.Semaphore, r: asyncpg.Record, founder: UUID) -> bool:
+    """The answer Bimad would get, because only Bimad sees the results."""
+    async with free:
+        try:
+            a = await (_problem(r) if r["kind"] == "problem" else _fact(r, founder))
+        except gateway.AIRefused as e:
+            async with db.connection() as conn:
+                await conn.execute(
+                    "update knowledge.test_results set status = 'failed', error = $2 where id = $1",
+                    r["id"],
+                    str(e)[:300],
+                )
+            return False
         async with db.connection() as conn:
             await conn.execute(
-                """update knowledge.test_results set status = 'answered', rank = $2, mode = $3,
-                          knows = $4, answer = $5, cost_usd_micros = $6, suggested = $7,
-                          error = null, answered_at = now()
+                """update knowledge.test_results set status = 'answered', rank = $2,
+                          record_title = $3, mode = $4, knows = $5, answer = $6,
+                          cost_usd_micros = $7, suggested = $8, error = null, answered_at = now()
                     where id = $1""",
                 r["id"],
-                rank,
-                mode,
-                knows,
-                answer or None,
-                cost,
-                suggest(
-                    r["record_title"] is not None, rank is not None, knows, answer, r["key_terms"]
-                ),
+                a.held[0] if a.held else None,
+                a.held[1] if a.held else None,
+                a.mode,
+                a.knows,
+                a.text or None,
+                a.cost,
+                a.suggested,
             )
         return True
 
@@ -235,18 +255,14 @@ async def schedule_job(day: date) -> str:
 
 
 async def coverage(conn: asyncpg.Connection) -> tuple[int, int, list[dict[str, Any]]]:
-    """Found, asked, and one entry per question with what the search check saw."""
-    out, found = [], 0
-    for q, rank in await search_check(conn):
-        found += rank is not None
-        if rank:
-            state = f"Found: {q['record_title']}"
-        elif q["record_title"]:
-            state = f"Not found by search: {q['record_title']}"
-        else:
-            state = "No record yet"
-        out.append({"question": q["question"], "found": rank is not None, "state": state})
-    return found, len(out), out
+    """Facts Imperium knows now, facts asked, and one entry per fact. No AI."""
+    out: list[dict[str, Any]] = []
+    for q in await bank(conn):
+        if q["kind"] == "fact":
+            source = await known_from(conn, q["question"], q["key_terms"], private=True)
+            state = f"Known from: {source}" if source else "Nobody has shared this yet"
+            out.append({"question": q["question"], "found": source is not None, "state": state})
+    return sum(q["found"] for q in out), len(out), out
 
 
 async def last_run(conn: asyncpg.Connection, before: datetime) -> list[asyncpg.Record]:

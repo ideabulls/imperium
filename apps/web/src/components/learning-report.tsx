@@ -172,7 +172,7 @@ export function LearningReport() {
           <p className="text-xs text-muted">
             {r.partial ? "This week so far, counted" : "Counted"} {fmtTime(r.generated_at)} from the records, without AI. Your decisions on drafts: {a.unchanged ?? 0} approved unchanged, {a.edited ?? 0} edited, {a.rejected ?? 0} rejected. That shows agreement with you, not accuracy.
           </p>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {r.measures.map((m) => <Tile key={m.key} m={m} page={p} />)}
           </div>
           <div className="grid items-start gap-3 lg:grid-cols-2">

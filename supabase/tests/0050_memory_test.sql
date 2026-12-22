@@ -1,11 +1,11 @@
--- 0050 Memory test: an approved question with a record needs an answer and key terms.
+-- 0050 Memory test: an approved fact needs an answer and key terms.
 begin;
 insert into knowledge.test_questions (topic, question, status, confirmed_at)
-  values ('vendors', 'Who prints our brochures?', 'approved', now());
+  values ('vendors', 'Who prints our brochures?', 'draft', null);
 do $$ begin
   begin
-    insert into knowledge.test_questions (topic, question, record_kind, record_id, status, confirmed_at)
-      values ('vendors', 'Who prints our cards?', 'knowledge', gen_random_uuid(), 'approved', now());
+    insert into knowledge.test_questions (topic, question, status, confirmed_at)
+      values ('vendors', 'Who prints our cards?', 'approved', now());
     raise exception 'approved without an answer';
   exception when check_violation then null;
   end;

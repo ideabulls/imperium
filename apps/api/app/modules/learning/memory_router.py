@@ -30,41 +30,40 @@ Topic = Literal[
     "decisions",
     "lessons",
 ]
-Kind = Literal["knowledge", "decision", "area"]
+Kind = Literal["fact", "problem"]
 Mark = Literal[
-    "correct", "incorrect", "unsupported", "outdated", "retrieval_failure", "coverage_gap"
+    "correct",
+    "incorrect",
+    "unsupported",
+    "outdated",
+    "retrieval_failure",
+    "coverage_gap",
+    "useful",
+    "partly_useful",
+    "not_useful",
 ]
-
-
-class RecordRef(BaseModel):
-    kind: Kind
-    id: UUID
-    title: str
-    text: str
+ADVICE_MARKS = ("useful", "partly_useful", "not_useful")
 
 
 class QuestionBody(BaseModel):
+    kind: Kind = "fact"
     topic: Topic
     question: str = Field(min_length=5, max_length=500)
+    # The right answer to a fact; for a problem, what good advice should consider.
     expected_answer: str | None = Field(default=None, max_length=2000)
     key_terms: list[str] = Field(default=[], max_length=8)
-    record_kind: Kind | None = None
-    record_id: UUID | None = None
 
 
 class TestQuestion(BaseModel):
     id: UUID
     number: int
+    kind: Kind
     topic: Topic
     question: str
     expected_answer: str | None
     key_terms: list[str]
-    record_kind: Kind | None
-    record_id: UUID | None
-    record_title: str | None
-    record_text: str | None
-    # none: no record chosen; gone: retired or reversed; changed: edited since Bimad confirmed
-    record_state: Literal["none", "gone", "changed", "ok"]
+    # Facts only: where Imperium knows the answer from now, as far as the viewer may see.
+    known_from: str | None
     status: Literal["draft", "approved", "retired"]
     drafted_by_name: str | None
     confirmed_at: datetime | None
@@ -72,6 +71,7 @@ class TestQuestion(BaseModel):
 
 class Bank(BaseModel):
     size: int
+    sizes: dict[str, int]
     approved: int
     questions: list[TestQuestion]
 
@@ -106,6 +106,7 @@ class Runs(BaseModel):
 
 class Result(BaseModel):
     id: UUID
+    kind: Kind
     topic: Topic
     question: str
     expected_answer: str | None
@@ -131,65 +132,45 @@ class MarkBody(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
 
 
-_QUESTIONS = f"""
-select q.*, u.full_name as drafted_by_name, r.title as record_title, r.text as record_text,
-       case when q.record_id is null then 'none' when r.id is null then 'gone'
-            when q.confirmed_at < r.changed_at then 'changed' else 'ok' end as record_state
-  from knowledge.test_questions q
-  left join core.users u on u.id = q.drafted_by
-  left join ({memory.RECORDS}) r on r.kind = q.record_kind and r.id = q.record_id
-"""
+_QUESTIONS = """select q.*, u.full_name as drafted_by_name
+                 from knowledge.test_questions q left join core.users u on u.id = q.drafted_by"""
 
 
-async def _one(conn: asyncpg.Connection, qid: UUID) -> TestQuestion:
+async def _out(conn: asyncpg.Connection, r: asyncpg.Record, founder: bool) -> TestQuestion:
+    known = None
+    if r["kind"] == "fact":
+        known = await memory.known_from(conn, r["question"], r["key_terms"], private=founder)
+    return TestQuestion(**dict(r), known_from=known)
+
+
+async def _one(conn: asyncpg.Connection, qid: UUID, founder: bool) -> TestQuestion:
     r = await conn.fetchrow(_QUESTIONS + " where q.id = $1", qid)
     if r is None:
         raise ApiError(404, "not_found", "No such test question")
-    return TestQuestion(**dict(r))
+    return await _out(conn, r, founder)
 
 
-async def _values(conn: asyncpg.Connection, b: QuestionBody) -> list[object]:
-    if (b.record_kind is None) != (b.record_id is None):
-        raise ApiError(422, "invalid", "Choose the record that proves the answer")
-    if b.record_id and not await conn.fetchval(
-        f"select exists (select 1 from ({memory.RECORDS}) r where r.kind = $1 and r.id = $2)",
-        b.record_kind,
-        b.record_id,
-    ):
-        raise ApiError(422, "invalid", "That record is not approved or in force")
+def _values(b: QuestionBody) -> list[object]:
+    answer = (b.expected_answer or "").strip() or None
     terms = list(dict.fromkeys(t.strip() for t in b.key_terms if t.strip()))
-    if b.expected_answer and terms and not memory.has_terms(b.expected_answer, terms):
-        raise ApiError(422, "invalid", "The expected answer must contain every key term")
-    return [
-        b.topic,
-        b.question.strip(),
-        (b.expected_answer or "").strip() or None,
-        terms,
-        b.record_kind,
-        b.record_id,
-    ]
-
-
-@router.get("/records", response_model=list[RecordRef])
-async def records(user: SignedIn) -> list[RecordRef]:
-    need_curator(user)
-    async with db.connection() as conn:
-        rows = await conn.fetch(
-            f"select kind, id, title, left(text, 400) as text from ({memory.RECORDS}) r "
-            "order by kind, title limit 1000"
-        )
-    return [RecordRef(**dict(r)) for r in rows]
+    if b.kind == "problem":
+        terms = []
+    elif answer and terms and not memory.has_terms(answer, terms):
+        raise ApiError(422, "invalid", "The right answer must contain every key word")
+    return [b.kind, b.topic, b.question.strip(), answer, terms]
 
 
 @router.get("/questions", response_model=Bank)
-async def questions(user: SignedIn) -> Bank:
+async def list_questions(user: SignedIn) -> Bank:
     need_curator(user)
     async with db.connection() as conn:
         rows = await conn.fetch(_QUESTIONS + " where q.status <> 'retired' order by q.number")
+        questions = [await _out(conn, r, user.is_founder) for r in rows]
     return Bank(
         size=memory.BANK_SIZE,
+        sizes=memory.SIZES,
         approved=sum(r["status"] == "approved" for r in rows),
-        questions=[TestQuestion(**dict(r)) for r in rows],
+        questions=questions,
     )
 
 
@@ -198,14 +179,14 @@ async def add(body: QuestionBody, user: SignedIn, request: Request) -> TestQuest
     need_curator(user)
     async with db.transaction() as conn:
         qid = await conn.fetchval(
-            """insert into knowledge.test_questions (topic, question, expected_answer, key_terms,
-                   record_kind, record_id, drafted_by)
-               values ($1, $2, $3, $4, $5, $6, $7) returning id""",
-            *await _values(conn, body),
+            """insert into knowledge.test_questions (kind, topic, question, expected_answer,
+                   key_terms, drafted_by)
+               values ($1, $2, $3, $4, $5, $6) returning id""",
+            *_values(body),
             user.id,
         )
         await write_audit(conn, user.actor(request), "memory_test.drafted", "test_question", qid)
-        return await _one(conn, qid)
+        return await _one(conn, qid, user.is_founder)
 
 
 @router.put("/questions/{qid}", response_model=TestQuestion)
@@ -213,40 +194,38 @@ async def edit(qid: UUID, body: QuestionBody, user: SignedIn, request: Request) 
     """An edited question is a draft again until Bimad approves it."""
     need_curator(user)
     async with db.transaction() as conn:
-        q = await _one(conn, qid)
+        q = await _one(conn, qid, user.is_founder)
         if q.status != "draft" and not user.is_founder:
             raise ApiError(409, "approved", "Bimad approved this question; only Bimad can edit it")
         await conn.execute(
-            """update knowledge.test_questions set topic = $2, question = $3, expected_answer = $4,
-                      key_terms = $5, record_kind = $6, record_id = $7, status = 'draft',
+            """update knowledge.test_questions set kind = $2, topic = $3, question = $4,
+                      expected_answer = $5, key_terms = $6, status = 'draft',
                       approved_by = null, confirmed_at = null
                 where id = $1""",
             qid,
-            *await _values(conn, body),
+            *_values(body),
         )
         await write_audit(conn, user.actor(request), "memory_test.edited", "test_question", qid)
-        return await _one(conn, qid)
+        return await _one(conn, qid, user.is_founder)
 
 
 @router.post("/questions/{qid}/actions", response_model=TestQuestion)
 async def act(qid: UUID, body: ActionBody, user: Founder, request: Request) -> TestQuestion:
     async with db.transaction() as conn:
         await conn.execute("select pg_advisory_xact_lock(hashtext('memory_test.bank'))")
-        q = await _one(conn, qid)
+        q = await _one(conn, qid, user.is_founder)
         if body.action == "approve":
             others = await conn.fetchval(
                 """select count(*) from knowledge.test_questions
-                    where status = 'approved' and id <> $1""",
+                    where status = 'approved' and kind = $2 and id <> $1""",
                 qid,
+                q.kind,
             )
-            if others >= memory.BANK_SIZE:
-                raise ApiError(
-                    409, "full", f"{memory.BANK_SIZE} questions are approved. Retire one first"
-                )
-            if q.record_state == "gone":
-                raise ApiError(422, "invalid", "Its record is no longer in force. Choose another")
-            if q.record_id and not (q.expected_answer and q.key_terms):
-                raise ApiError(422, "invalid", "Add the expected answer and at least one key term")
+            size = memory.SIZES[q.kind]
+            if others >= size:
+                raise ApiError(409, "full", f"{size} {q.kind}s are approved. Remove one first")
+            if q.kind == "fact" and not (q.expected_answer and q.key_terms):
+                raise ApiError(422, "invalid", "Add the right answer and at least one key word")
             await conn.execute(
                 """update knowledge.test_questions set status = 'approved', approved_by = $2,
                           confirmed_at = now() where id = $1""",
@@ -263,7 +242,7 @@ async def act(qid: UUID, body: ActionBody, user: Founder, request: Request) -> T
         await write_audit(
             conn, user.actor(request), f"memory_test.{body.action}", "test_question", qid
         )
-        return await _one(conn, qid)
+        return await _one(conn, qid, user.is_founder)
 
 
 @router.post("/ready", status_code=204)
@@ -385,6 +364,9 @@ async def continue_run(run_id: UUID, _: Founder, tasks: BackgroundTasks) -> Run:
 @router.put("/results/{rid}", response_model=Run)
 async def mark(rid: UUID, body: MarkBody, _: Founder) -> Run:
     async with db.transaction() as conn:
+        kind = await conn.fetchval("select kind from knowledge.test_results where id = $1", rid)
+        if kind and (kind == "problem") != (body.mark in ADVICE_MARKS):
+            raise ApiError(422, "invalid", "That mark does not fit this question")
         run_id = await conn.fetchval(
             """update knowledge.test_results set mark = $2, note = $3, marked_at = now()
                 where id = $1 and status = 'answered' returning run_id""",
