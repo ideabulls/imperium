@@ -15,6 +15,9 @@ OUTCOME_DAYS = 180
 PER_KIND = 6  # older records of each kind that may join one request
 TEXT = 600
 
+# Confirmed by Bimad. Everything else is what one person reported.
+VERIFIED = {"knowledge_unit", "decision", "objective", "initiative", "answer"}
+
 RULES = """
 - closed_initiatives, finished_tasks, withdrawn_decisions and rejected_proposals show how earlier
   ideas turned out. Learn from them: build on what helped, and do not suggest again what failed or

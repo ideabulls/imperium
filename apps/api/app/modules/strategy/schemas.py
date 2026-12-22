@@ -6,7 +6,7 @@ body again, so the rules below hold whatever the AI wrote."""
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
@@ -171,9 +171,21 @@ class Initiative(BaseModel):
     imperium_share: str | None = None
 
 
+class InitiativeReview(BaseModel):
+    day: date
+    health: str
+    reasons: list[str]
+    summary: str | None
+    advice: str | None
+    assumptions: list[dict[str, str]]
+    sources: list[dict[str, Any]]
+
+
 class InitiativeDetail(Initiative):
     tasks: list[InitiativeTask]
     metrics: list[InitiativeMetric]
+    # Founder only: the last weekly reviews, newest first.
+    reviews: list[InitiativeReview] = Field(default_factory=list)
 
 
 class StatusBody(BaseModel):

@@ -10,7 +10,7 @@ import { AiTag, Badge, Card, Empty, PageTitle, Skeleton, Tabs, type BadgeTone } 
 import { api } from "@/lib/api";
 import { fmtTime } from "@/lib/tasks";
 
-type Hit = { kind: "knowledge" | "answer" | "decision" | "area" | "post" | "other"; id: string; title: string; snippet: string };
+type Hit = { kind: "knowledge" | "answer" | "decision" | "area" | "post" | "other"; id: string; title: string; snippet: string; verified?: boolean | null };
 type Question = { id: string; question: string; status: string; mode: string | null; advice: boolean; answer: string | null; draft: string | null; sources: Hit[]; created_at: string };
 type Post = { id: string; kind: string; title: string; body: string; tags: string[] };
 type Unit = { id: string; kind: string; title: string; body: string; what_happened: string | null; do_next_time: string | null; tags: string[]; status: string; proposed_by_name: string | null; curated_by_name: string | null; reject_reason: string | null; source_post_id: string | null; updated_at: string };
@@ -21,6 +21,13 @@ const UNIT_KIND: Record<string, string> = { fact: "Fact", procedure: "How we do 
 const Q_STATUS: Record<string, string> = { pending: "Waiting for Bimad to check the answer", answered: "Answered", no_answer: "Not known yet: sent to Joy as a knowledge gap", rejected: "Not answered" };
 const HIT: Record<string, string> = { knowledge: "Knowledge", answer: "Approved answer", decision: "Decision", post: "Shared post" };
 const HIT_ICON: Record<string, IconName> = { knowledge: "brain", answer: "check", decision: "flag", area: "layers", post: "context", other: "clipboard" };
+const checked = (h: Hit) => h.verified ?? !["post", "other"].includes(h.kind);
+type Mode = "auto" | "knowledge" | "chairman";
+const HINT: Record<Mode, string> = {
+  auto: "Imperium picks the mode from your wording.",
+  knowledge: "What the company knows, straight from its records.",
+  chairman: "Connects all records, weighs other explanations and takes a position. It is analysis, not fact.",
+};
 const beingWritten = (x: Question) => x.status === "pending" && !x.mode;
 const stalled = (x: Question) => beingWritten(x) && Date.now() - new Date(x.created_at).getTime() > 10 * 60_000;
 const Q_TONE: Record<string, BadgeTone> = { pending: "warn", answered: "ok", no_answer: "neutral", rejected: "risk" };
@@ -73,7 +80,8 @@ export default function BrainPage() {
 function Ask() {
   const founder = useMe()?.role === "founder";
   const [q, setQ] = useState("");
-  const [advice, setAdvice] = useState(false);
+  const [mode, setMode] = useState<Mode>("auto");
+  const chairman = founder ? "Strategic Chairman" : "Advice";
   const [rows, setRows] = useState<Question[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -86,6 +94,13 @@ function Ask() {
     const t = setInterval(load, 5000);
     return () => clearInterval(t);
   }, [writing, load]);
+  async function send(question: string, how: Mode) {
+    setBusy(true); setError(null);
+    let ok = true;
+    try { await api.post("/ask", { question, mode: how }); load(); } catch (err) { setError((err as Error).message); ok = false; }
+    setBusy(false);
+    return ok;
+  }
   return (
     <div className="flex flex-col gap-4">
       <section className="bg-executive relative overflow-hidden rounded-2xl p-5 text-white shadow-lift md:p-6">
@@ -97,17 +112,23 @@ function Ask() {
         <h2 className="relative mb-3 font-display text-xl font-semibold md:text-2xl">What should we think about?</h2>
         <form className="relative flex flex-col gap-3" onSubmit={async (e) => {
           e.preventDefault();
-          setBusy(true); setError(null);
-          try { await api.post("/ask", { question: q, advice }); setQ(""); setAdvice(false); load(); } catch (err) { setError((err as Error).message); }
-          setBusy(false);
+          if (await send(q, mode)) { setQ(""); setMode("auto"); }
         }}>
           <textarea value={q} onChange={(e) => setQ(e.target.value)} required minLength={3} maxLength={1000} rows={2} aria-label="Your question"
             placeholder="e.g. Where should we look for our next three clients?"
             className="min-h-11 w-full rounded-xl border border-white/15 bg-white/[0.08] px-4 py-3 text-[15px] text-white placeholder:text-white/50 focus:border-white/40 focus:outline-none" />
-          <label className="flex min-h-11 items-center gap-2.5 text-sm text-white/90 sm:min-h-0">
-            <input type="checkbox" checked={advice} onChange={(e) => setAdvice(e.target.checked)} className="h-4 w-4 accent-white" />
-            Give me advice, not just the facts
-          </label>
+          <fieldset>
+            <legend className="sr-only">How should Imperium answer?</legend>
+            <div className="flex flex-wrap gap-2">
+              {([["auto", "Imperium chooses"], ["knowledge", "Knowledge"], ["chairman", chairman]] as [Mode, string][]).map(([v, label]) => (
+                <label key={v} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-white/20 bg-white/[0.06] px-3 text-sm text-white transition-colors hover:bg-white/10 has-[:checked]:border-white/60 has-[:checked]:bg-white/20 has-[:checked]:font-medium has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-white">
+                  <input type="radio" name="mode" value={v} checked={mode === v} onChange={() => setMode(v)} className="accent-white" />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <p className="mt-1.5 text-xs text-white/70">{HINT[mode]}</p>
+          </fieldset>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="flex items-center gap-1.5 text-xs text-white/70"><Icon name="shield" size={14} />{founder ? "Imperium uses everything shared with it, your private posts and Daily Logs. Only you see these answers." : "Imperium uses approved knowledge and everything shared with the team. Bimad checks every AI answer before you see it."}</p>
             <Button type="submit" variant="ai" disabled={busy}><Icon name="sparkle" size={16} />{busy ? "Looking…" : "Ask"}</Button>
@@ -124,7 +145,7 @@ function Ask() {
                   {beingWritten(x)
                     ? <Badge tone={stalled(x) ? "risk" : "neutral"}>{stalled(x) ? "Not finished: please ask again" : "Imperium is writing the answer"}</Badge>
                     : <Badge tone={Q_TONE[x.status] ?? "neutral"}>{x.advice && x.status === "no_answer" ? "Not answered" : founder && x.status === "pending" ? "Draft: approve it in your queue" : Q_STATUS[x.status] ?? x.status}</Badge>}
-                  {x.advice ? <Badge tone="brand" dot={false}>Advice</Badge> : null}
+                  <Badge tone={x.advice ? "ai" : "neutral"} dot={false}>{x.advice ? chairman : "Knowledge"}</Badge>
                   {x.mode === "ai" ? <AiTag status={x.status === "pending" ? "draft, not yet checked" : x.status === "answered" ? "checked by Bimad" : undefined} /> : null}
                   {x.mode === "library" ? <Badge tone="brand" dot={false}>From company knowledge</Badge> : null}
                   {x.mode === "search" ? <Badge tone="neutral" dot={false}>Search results</Badge> : null}
@@ -144,9 +165,15 @@ function Ask() {
                     {x.sources.map((s) => (
                       <span key={s.kind + s.id} className="inline-flex items-center gap-1 rounded-full bg-raised px-2 py-0.5 text-ink ring-1 ring-inset ring-line/70">
                         <Icon name={HIT_ICON[s.kind] ?? "brain"} size={12} />{s.title}
+                        <span className={checked(s) ? "text-ok" : "text-muted"}>({checked(s) ? "confirmed" : "reported, not checked"})</span>
                       </span>
                     ))}
                   </div>
+                ) : null}
+                {!beingWritten(x) || stalled(x) ? (
+                  <button disabled={busy} onClick={() => { window.scrollTo({ top: 0, behavior: "smooth" }); void send(x.question, x.advice ? "knowledge" : "chairman"); }} className="mt-2 text-xs font-medium text-brand hover:underline disabled:opacity-50">
+                    {x.advice ? "Ask again for the facts only" : founder ? "Ask again in Strategic Chairman mode" : "Ask again for advice"}
+                  </button>
                 ) : null}
               </li>
             ))}

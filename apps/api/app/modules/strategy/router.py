@@ -20,6 +20,7 @@ from app.modules.strategy.schemas import (
     Initiative,
     InitiativeDetail,
     InitiativeMetric,
+    InitiativeReview,
     InitiativeTask,
     StatusBody,
 )
@@ -105,10 +106,20 @@ async def _detail(conn: asyncpg.Connection, iid: UUID, user: CurrentUser) -> Ini
                   status from work.key_results where initiative_id = $1 order by sort_order""",
         iid,
     )
+    reviews = (
+        await conn.fetch(
+            """select day, health, reasons, summary, advice, assumptions, sources
+                 from work.initiative_reviews where initiative_id = $1 order by day desc limit 6""",
+            iid,
+        )
+        if user.is_founder
+        else []
+    )
     return InitiativeDetail(
         **_out(r, user.is_founder),
         tasks=[InitiativeTask(**dict(t)) for t in tasks],
         metrics=[InitiativeMetric(**dict(m)) for m in metrics],
+        reviews=[InitiativeReview(**dict(x)) for x in reviews],
     )
 
 

@@ -109,6 +109,7 @@ async def _apply(
             by,
             body.get("due_on"),
             draft_id=d["id"],
+            initiative_id=UUID(iid) if (iid := body.get("initiative_id")) else None,
         )
         if body.get("log_id"):
             from app.modules.dailylog.engine import record_outcome

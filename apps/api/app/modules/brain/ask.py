@@ -11,6 +11,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 import asyncpg
@@ -36,7 +37,10 @@ log = structlog.get_logger()
 
 class AskBody(BaseModel):
     question: str = Field(min_length=3, max_length=1000)
-    advice: bool = False  # True asks for advice whatever the wording
+    # knowledge: facts from the records; chairman: advice from the whole picture;
+    # auto: Imperium chooses from the wording.
+    mode: Literal["auto", "knowledge", "chairman"] = "auto"
+    advice: bool = False  # the same as mode chairman, from pages opened before the update
 
 
 class Question(BaseModel):
@@ -175,7 +179,8 @@ async def open_gap(conn: asyncpg.Connection, qid: UUID, question: str, by: UUID)
 @router.post("", response_model=Question, status_code=201)
 async def ask(body: AskBody, user: SignedIn, request: Request, bg: BackgroundTasks) -> Question:
     q = body.question.strip()
-    advice = body.advice or wants_advice(q)
+    chairman = body.advice or body.mode == "chairman"
+    advice = chairman or (body.mode == "auto" and wants_advice(q))
     async with db.transaction() as conn:
         qid = await conn.fetchval(
             """insert into knowledge.questions (asked_by, question, advice) values ($1, $2, $3)
@@ -187,7 +192,7 @@ async def ask(body: AskBody, user: SignedIn, request: Request, bg: BackgroundTas
         await write_audit(
             conn, user.actor(request), "ask.asked", "question", qid, after={"question": q}
         )
-        lib = None if body.advice else await find_reusable(conn, q, user.id)
+        lib = None if chairman else await find_reusable(conn, q, user.id)
         if lib:
             await conn.execute(
                 """update knowledge.questions set status = 'answered', mode = 'library',
