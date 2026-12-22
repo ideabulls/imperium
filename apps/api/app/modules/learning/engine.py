@@ -1,4 +1,4 @@
-"""What Imperium learned this week, and six measures of whether it improves.
+"""What Imperium learned this week, and seven measures of whether it improves.
 
 Every figure is counted from the records with SQL; no AI is used, so nothing in
 the report can be invented. A measure without enough records says "Insufficient
@@ -235,7 +235,7 @@ async def _open_gaps(conn: asyncpg.Connection, b: datetime) -> list[asyncpg.Reco
     return rows
 
 
-# The six measures ---------------------------------------------------------------
+# The seven measures ---------------------------------------------------------------
 
 
 def _measure(
@@ -304,13 +304,13 @@ async def _coverage(
     found, asked, questions = check or (0, 0, [])
     if check is None:
         need = "The search check did not run for this week"
-    elif asked < memory.BANK_SIZE:
-        need = f"{asked} of {memory.BANK_SIZE} test questions approved so far"
+    elif asked < memory.SIZES["fact"]:
+        need = f"{asked} of {memory.SIZES['fact']} test facts approved so far"
     else:
         need = None
     return _measure(
         f"{found} of {asked}",
-        f"Questions whose record search finds. {detail}" if not need else detail,
+        f"Test facts Imperium knows now. {detail}" if not need else detail,
         round(100 * found / asked, 1) if asked else None,
         [_line(q["question"], q["state"], "/brain?tab=test") for q in questions]
         + [
@@ -331,13 +331,16 @@ MARKS = {
     "unsupported": "unsupported",
     "outdated": "outdated",
     "retrieval_failure": "record not found",
-    "coverage_gap": "no record yet",
+    "coverage_gap": "nobody shared it",
+    "useful": "useful",
+    "partly_useful": "partly useful",
+    "not_useful": "not useful",
 }
 
 
 async def _accuracy(conn: asyncpg.Connection, b: datetime) -> dict[str, Any]:
-    """The newest full run, once Bimad has marked every answer."""
-    rows = await memory.last_run(conn, b)
+    """The facts of the newest full run, once Bimad has marked every one."""
+    rows = [r for r in await memory.last_run(conn, b) if r["kind"] == "fact"]
     if not rows:
         return _measure("", "", None, [], need="No full memory test yet")
     label = rows[0]["run_label"]
@@ -362,9 +365,36 @@ async def _accuracy(conn: asyncpg.Connection, b: datetime) -> dict[str, Any]:
         [
             _line(
                 f"{r['question']}: {MARKS[r['mark']] if r['mark'] else 'not marked yet'}",
-                f"Expected: {r['expected_answer'] or 'no record yet'}\n"
+                f"Expected: {r['expected_answer']}\n"
                 f"Imperium: {_cut(r['answer']) or 'did not know'}\n"
-                f"Record: {r['record_title'] or 'none'}",
+                f"Known from: {r['record_title'] or 'nowhere'}",
+                "/brain?tab=test",
+            )
+            for r in rows
+        ],
+        need=None if marked == n else f"{marked} of {n} answers marked so far",
+    )
+
+
+async def _advice(conn: asyncpg.Connection, b: datetime) -> dict[str, Any]:
+    """How useful Bimad found the advice on real problems in the newest full run."""
+    rows = [r for r in await memory.last_run(conn, b) if r["kind"] == "problem"]
+    if not rows:
+        return _measure("", "", None, [], need="No full memory test yet")
+    n, marked = len(rows), sum(r["mark"] is not None for r in rows)
+    good = sum(r["mark"] == "useful" for r in rows)
+    when = f"{rows[0]['run_started_at'].astimezone(clock.WAT):%d %b %Y}"
+    detail = f"{rows[0]['run_label']} test, {when}"
+    if marked == n:
+        detail += f": {_tally([MARKS[r['mark']] for r in rows])}. Marked by Bimad"
+    return _measure(
+        f"{good} of {n} useful",
+        detail,
+        round(100 * good / n, 1),
+        [
+            _line(
+                f"{r['question']}: {MARKS[r['mark']] if r['mark'] else 'not marked yet'}",
+                _cut(r["answer"]),
                 "/brain?tab=test",
             )
             for r in rows
@@ -552,7 +582,7 @@ async def build(conn: asyncpg.Connection, start: date) -> None:
         check = await memory.coverage(conn)
     missing = [q for q in check[2] if not q["found"]] if check else []
     wanted = [_cut(g["question"], 500) for g in gaps]
-    wanted += [q["question"] for q in missing if q["state"] == "No record yet"]
+    wanted += [q["question"] for q in missing]
     ask = [q for q in dict.fromkeys(wanted) if q not in asked][:5]
     sections: list[tuple[str, str, list[Line]]] = [
         (
@@ -605,8 +635,7 @@ async def build(conn: asyncpg.Connection, start: date) -> None:
                 for g in gaps[:10]
             ]
             + [
-                _line(f"Test question: {q['question']}", q["state"], "/brain?tab=test")
-                for q in missing
+                _line(f"Test fact: {q['question']}", q["state"], "/brain?tab=test") for q in missing
             ],
         ),
         ("ask", "Questions to ask next week", [_line(q) for q in ask]),
@@ -615,6 +644,7 @@ async def build(conn: asyncpg.Connection, start: date) -> None:
         "growth": await _growth(conn, a, b, units),
         "coverage": await _coverage(conn, a, b, gaps, check),
         "accuracy": await _accuracy(conn, b),
+        "advice": await _advice(conn, b),
         "corrections": await _corrections(conn, b),
         "decisions": await _decisions(conn, b),
         "impact": await _impact(conn, b),

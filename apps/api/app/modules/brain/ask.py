@@ -332,6 +332,7 @@ class Written:
     used_ids: list[str]  # as Claude named them; an unknown one stops any reuse
     sources: list[Hit]
     conflicts: list[str]
+    cost_usd_micros: int = 0
 
 
 async def _write_fact(r: asyncpg.Record) -> Written:
@@ -350,10 +351,11 @@ async def _write_fact(r: asyncpg.Record) -> Written:
     )
 
 
-async def _write_advice(r: asyncpg.Record) -> Written:
-    founder, name = r["by_founder"], r["full_name"]
+async def write_advice(
+    question: str, founder: bool, name: str, capability: str = "ask.advice"
+) -> Written:
     async with db.connection() as conn:
-        ev = await gather(conn, r["question"], None, founder)
+        ev = await gather(conn, question, None, founder)
         matching = [
             ("knowledge_unit", u["id"], {"title": u["title"], "text": u["body"][:1500]})
             for u in ev.units
@@ -370,17 +372,21 @@ async def _write_advice(r: asyncpg.Record) -> Written:
         matching += [("hub_post", p["id"], _post_fact(p)) for p in ev.posts]
         areas = [_area_fact(x) for x in await conn.fetch(_AREAS, "")]
         facts, known = await picture(conn, matching, areas, founder, name)
-    a, _ = await advise(r["question"], facts, founder, name)
+    a, res = await advise(question, facts, founder, name, capability)
     refs = dict.fromkeys(x.strip().strip("[]#") for x in a.used)
     sources = [known[x] for x in refs if x in known]
-    return Written(True, as_text(a), [str(s.id) for s in sources], sources, a.conflicts)
+    ids = [str(s.id) for s in sources]
+    return Written(True, as_text(a), ids, sources, a.conflicts, res.cost_usd_micros)
 
 
 async def answer_with_ai(qid: UUID) -> str:
     async with db.connection() as conn:
         r = await _asked(conn, qid)
     try:
-        a = await (_write_advice(r) if r["advice"] else _write_fact(r))
+        if r["advice"]:
+            a = await write_advice(r["question"], r["by_founder"], r["full_name"])
+        else:
+            a = await _write_fact(r)
     except gateway.AIRefused as e:
         log.info("ask.search_only", reason=str(e))
         async with db.transaction() as conn:

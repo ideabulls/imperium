@@ -21,9 +21,20 @@ MEASURES = {
     "growth": ("Knowledge Growth", "items"),
     "coverage": ("Knowledge Coverage", "%"),
     "accuracy": ("Memory Accuracy", "%"),
+    "advice": ("Advice Usefulness", "%"),
     "corrections": ("Correction Learning", "%"),
     "decisions": ("Decision Quality", "%"),
     "impact": ("Business Impact", "strategies"),
+}
+
+# A report from before a measure existed.
+NOT_YET: dict[str, Any] = {
+    "status": "insufficient",
+    "value": "Insufficient Evidence",
+    "number": None,
+    "need": "Not measured in this week",
+    "detail": "",
+    "records": [],
 }
 
 
@@ -123,9 +134,9 @@ async def _page(conn: asyncpg.Connection, start: date) -> LearningPage:
                     i.asked_of = asked.get(i.text)
         measures = []
         for key, (title, unit) in MEASURES.items():
-            m: dict[str, Any] = r["measures"][key]
+            m: dict[str, Any] = r["measures"].get(key) or NOT_YET
             base = [
-                h["measures"][key]["number"]
+                h["measures"].get(key, NOT_YET)["number"]
                 for h in history
                 if base_from <= h["week_start"] <= base_to
             ]
@@ -137,7 +148,10 @@ async def _page(conn: asyncpg.Connection, start: date) -> LearningPage:
                     **{k: v for k, v in m.items() if k != "number"},
                     baseline=_baseline(key, base) if done else None,
                     trend=[
-                        Point(week_start=h["week_start"], number=h["measures"][key]["number"])
+                        Point(
+                            week_start=h["week_start"],
+                            number=h["measures"].get(key, NOT_YET)["number"],
+                        )
                         for h in history
                         if h["week_start"] <= start
                     ][-13:],
