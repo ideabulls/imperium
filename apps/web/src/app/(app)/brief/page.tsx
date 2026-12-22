@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button, ErrorNote } from "@/components/form";
+import { IntelligenceNote } from "@/components/intelligence-note";
 import { Icon, type IconName } from "@/components/icons";
 import { AiTag, Card, Empty, PageSkeleton, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -244,6 +245,7 @@ export default function BriefPage() {
                 </Button>
               ) : null}
             </div>
+            <IntelligenceNote />
             {showRules ? <RulesDrawer sections={b.rules_sections} onClose={() => setShowRules(false)} /> : null}
           </>
         )}

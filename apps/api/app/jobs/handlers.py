@@ -150,7 +150,17 @@ async def deadline_and_analysis(payload: dict[str, Any]) -> str:
     first = await checkin_deadline(payload)
     if first == "not a working day":
         return first
-    return f"{first}; {await run_analysis(_day(payload))}"
+    day = _day(payload)
+    done = await run_analysis(day)
+    # The Strategic Intelligence Note is a job of its own, so it never delays the brief.
+    async with db.connection() as conn:
+        await conn.execute(
+            """insert into ops.jobs (kind, payload, max_attempts, idempotency_key)
+               values ('strategy.note', $1, 1, $2) on conflict (idempotency_key) do nothing""",
+            {"day": day.isoformat()},
+            f"strategy_note:{day.isoformat()}",
+        )
+    return f"{first}; {done}"
 
 
 async def escalations(payload: dict[str, Any]) -> str:
@@ -341,7 +351,14 @@ async def memory_run(payload: dict[str, Any]) -> str:
     return await run_job(payload)
 
 
+async def strategy_note(payload: dict[str, Any]) -> str:
+    from app.modules.strategy.note import job as run_job
+
+    return await run_job(payload)
+
+
 HANDLERS: dict[str, Handler] = {
+    "strategy.note": strategy_note,
     "memory.schedule": memory_schedule,
     "memory.run": memory_run,
     "strategy.propose": strategy_propose,
