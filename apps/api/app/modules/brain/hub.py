@@ -27,6 +27,7 @@ from app.core.errors import ApiError
 from app.core.security import CurrentUser, Founder, SignedIn
 from app.core.storage import get_storage
 from app.modules.brain.common import curator_ids, founder_id, need_curator, notify
+from app.modules.brain.knowledge import query_words
 
 router = APIRouter(prefix="/hub", tags=["brain"])
 log = structlog.get_logger()
@@ -181,6 +182,43 @@ async def _posts(
             )
         )
     return out
+
+
+async def find_posts(
+    conn: asyncpg.Connection, question: str, private: bool, limit: int = 8
+) -> list[asyncpg.Record]:
+    """Shared posts whose own words or replies match, however old. Posts shared only
+    with Bimad come back only if `private`; profile corrections never do."""
+    words = query_words(question)
+    if not words:
+        return []
+    rows: list[asyncpg.Record] = await conn.fetch(
+        """with tq as (select to_tsquery('english', $1) as q),
+                m as (select p.*, c.replies, c.last_reply,
+                             p.search || to_tsvector('english', coalesce(c.replies, '')) as doc
+                        from knowledge.hub_posts p
+                        left join lateral (
+                          select string_agg(x.full_name || ': ' || h.body, E'\n'
+                                            order by h.created_at) as replies,
+                                 max(h.created_at) as last_reply
+                            from knowledge.hub_comments h join core.users x on x.id = h.author_id
+                           where h.post_id = p.id) c on true
+                       where p.status <> 'archived' and p.kind <> 'profile_update'
+                         and ($2 or p.visibility = 'everyone'))
+           select m.id, m.kind, m.title, left(m.body, 4000) as body,
+                  left(m.replies, 2000) as replies,
+                  m.visibility = 'bimad' as only_bimad, m.created_at, u.full_name as person,
+                  greatest(m.updated_at, m.last_reply) as changed_at,
+                  (select string_agg(f.file_name || coalesce(': ' || f.note, ''), '; ')
+                     from knowledge.hub_files f
+                    where f.post_id = m.id and f.status = 'stored') as files
+             from m join core.users u on u.id = m.author_id, tq
+            where m.doc @@ tq.q order by ts_rank(m.doc, tq.q) desc, m.created_at desc limit $3""",
+        " | ".join(words),
+        private,
+        limit,
+    )
+    return rows
 
 
 async def _one(conn: asyncpg.Connection, pid: UUID, user: CurrentUser) -> Post:

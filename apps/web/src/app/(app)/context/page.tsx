@@ -82,7 +82,7 @@ export default function ContextPage() {
 
   return (
     <>
-      <PageTitle sub="Share anything, any time: what happened, what you heard, an idea, a worry. Bimad sees every post, and Imperium reads them each morning to understand the company better.">
+      <PageTitle sub="Share anything, any time: what happened, what you heard, an idea, a worry. Bimad sees every post, and Imperium uses them in its answers, advice and morning brief.">
         Company Context
       </PageTitle>
       <div className="flex flex-col gap-4">

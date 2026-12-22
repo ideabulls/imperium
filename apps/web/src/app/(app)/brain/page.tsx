@@ -10,8 +10,8 @@ import { AiTag, Badge, Card, Empty, PageTitle, Skeleton, Tabs, type BadgeTone } 
 import { api } from "@/lib/api";
 import { fmtTime } from "@/lib/tasks";
 
-type Hit = { kind: "knowledge" | "answer" | "decision" | "area"; id: string; title: string; snippet: string };
-type Question = { id: string; question: string; status: string; mode: string | null; answer: string | null; sources: Hit[]; created_at: string };
+type Hit = { kind: "knowledge" | "answer" | "decision" | "area" | "post" | "other"; id: string; title: string; snippet: string };
+type Question = { id: string; question: string; status: string; mode: string | null; advice: boolean; answer: string | null; draft: string | null; sources: Hit[]; created_at: string };
 type Post = { id: string; kind: string; title: string; body: string; tags: string[] };
 type Unit = { id: string; kind: string; title: string; body: string; what_happened: string | null; do_next_time: string | null; tags: string[]; status: string; proposed_by_name: string | null; curated_by_name: string | null; reject_reason: string | null; source_post_id: string | null; updated_at: string };
 type Gap = { id: string; question: string; raised_by_name: string | null; status: string; created_at: string };
@@ -19,8 +19,8 @@ type Gap = { id: string; question: string; raised_by_name: string | null; status
 const field = fieldClass;
 const UNIT_KIND: Record<string, string> = { fact: "Fact", procedure: "How we do it", policy: "Policy", lesson: "Lesson learned", contact: "Contact", faq: "FAQ" };
 const Q_STATUS: Record<string, string> = { pending: "Waiting for Bimad to check the answer", answered: "Answered", no_answer: "Not known yet: sent to Joy as a knowledge gap", rejected: "Not answered" };
-const HIT: Record<string, string> = { knowledge: "Knowledge", answer: "Approved answer", decision: "Decision" };
-const HIT_ICON: Record<string, IconName> = { knowledge: "brain", answer: "check", decision: "flag", area: "layers" };
+const HIT: Record<string, string> = { knowledge: "Knowledge", answer: "Approved answer", decision: "Decision", post: "Shared post" };
+const HIT_ICON: Record<string, IconName> = { knowledge: "brain", answer: "check", decision: "flag", area: "layers", post: "context", other: "clipboard" };
 const beingWritten = (x: Question) => x.status === "pending" && !x.mode;
 const stalled = (x: Question) => beingWritten(x) && Date.now() - new Date(x.created_at).getTime() > 10 * 60_000;
 const Q_TONE: Record<string, BadgeTone> = { pending: "warn", answered: "ok", no_answer: "neutral", rejected: "risk" };
@@ -71,7 +71,9 @@ export default function BrainPage() {
 }
 
 function Ask() {
+  const founder = useMe()?.role === "founder";
   const [q, setQ] = useState("");
+  const [advice, setAdvice] = useState(false);
   const [rows, setRows] = useState<Question[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -92,18 +94,22 @@ function Ask() {
           <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60">Ask Imperium</span>
           <AiTag onDark />
         </div>
-        <h2 className="relative mb-3 font-display text-xl font-semibold md:text-2xl">What would you like to know?</h2>
+        <h2 className="relative mb-3 font-display text-xl font-semibold md:text-2xl">What should we think about?</h2>
         <form className="relative flex flex-col gap-3" onSubmit={async (e) => {
           e.preventDefault();
           setBusy(true); setError(null);
-          try { await api.post("/ask", { question: q }); setQ(""); load(); } catch (err) { setError((err as Error).message); }
+          try { await api.post("/ask", { question: q, advice }); setQ(""); setAdvice(false); load(); } catch (err) { setError((err as Error).message); }
           setBusy(false);
         }}>
           <textarea value={q} onChange={(e) => setQ(e.target.value)} required minLength={3} maxLength={1000} rows={2} aria-label="Your question"
-            placeholder="e.g. What do I need to bring to a ministry visit?"
+            placeholder="e.g. Where should we look for our next three clients?"
             className="min-h-11 w-full rounded-xl border border-white/15 bg-white/[0.08] px-4 py-3 text-[15px] text-white placeholder:text-white/50 focus:border-white/40 focus:outline-none" />
+          <label className="flex min-h-11 items-center gap-2.5 text-sm text-white/90 sm:min-h-0">
+            <input type="checkbox" checked={advice} onChange={(e) => setAdvice(e.target.checked)} className="h-4 w-4 accent-white" />
+            Give me advice, not just the facts
+          </label>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="flex items-center gap-1.5 text-xs text-white/70"><Icon name="shield" size={14} />Answers come only from approved company knowledge. Bimad checks every AI answer before you see it.</p>
+            <p className="flex items-center gap-1.5 text-xs text-white/70"><Icon name="shield" size={14} />{founder ? "Imperium uses everything shared with it, your private posts and Daily Logs. Only you see these answers." : "Imperium uses approved knowledge and everything shared with the team. Bimad checks every AI answer before you see it."}</p>
             <Button type="submit" variant="ai" disabled={busy}><Icon name="sparkle" size={16} />{busy ? "Looking…" : "Ask"}</Button>
           </div>
           {error ? <div className="rounded-lg bg-white/95 p-1"><ErrorNote message={error} /></div> : null}
@@ -117,7 +123,8 @@ function Ask() {
                 <div className="mb-1 flex flex-wrap items-center gap-2">
                   {beingWritten(x)
                     ? <Badge tone={stalled(x) ? "risk" : "neutral"}>{stalled(x) ? "Not finished: please ask again" : "Imperium is writing the answer"}</Badge>
-                    : <Badge tone={Q_TONE[x.status] ?? "neutral"}>{Q_STATUS[x.status] ?? x.status}</Badge>}
+                    : <Badge tone={Q_TONE[x.status] ?? "neutral"}>{x.advice && x.status === "no_answer" ? "Not answered" : founder && x.status === "pending" ? "Draft: approve it in your queue" : Q_STATUS[x.status] ?? x.status}</Badge>}
+                  {x.advice ? <Badge tone="brand" dot={false}>Advice</Badge> : null}
                   {x.mode === "ai" ? <AiTag status={x.status === "pending" ? "draft, not yet checked" : x.status === "answered" ? "checked by Bimad" : undefined} /> : null}
                   {x.mode === "library" ? <Badge tone="brand" dot={false}>From company knowledge</Badge> : null}
                   {x.mode === "search" ? <Badge tone="neutral" dot={false}>Search results</Badge> : null}
@@ -125,6 +132,12 @@ function Ask() {
                 </div>
                 <p className="font-display text-[15px] font-semibold text-ink">{x.question}</p>
                 {x.answer ? <p className="mt-1.5 whitespace-pre-line leading-relaxed text-ink">{x.answer}</p> : null}
+                {x.draft ? (
+                  <>
+                    <p className="ai-edge mt-1.5 whitespace-pre-line rounded-xl border border-ai/20 bg-ai/[0.04] px-3.5 py-2.5 leading-relaxed text-ink">{x.draft}</p>
+                    <Link href="/queue" className="mt-1.5 inline-block text-xs text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">Approve or correct it in the queue</Link>
+                  </>
+                ) : null}
                 {x.sources.length ? (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                     Based on:
@@ -263,7 +276,7 @@ function UnitForm({ initial, onDone }: { initial: Partial<Unit> & { gap_id?: str
         ) : null}
         <input aria-label="Tags, comma separated" name="tags" defaultValue={(initial.tags ?? []).join(", ")} placeholder="Tags, comma separated" className={field} />
         <label className="flex items-center gap-2 text-sm text-muted">Review again on <input type="date" name="review_on" className={field} /></label>
-        <p className="text-xs text-muted">Joy checks it, then Bimad approves it. Only approved knowledge is searched and used in answers.</p>
+        <p className="text-xs text-muted">Joy checks it, then Bimad approves it. Approved knowledge counts as confirmed: it wins over a shared post that says something else.</p>
         <div className="flex gap-2"><Button type="submit">Save</Button><Button type="button" variant="plain" onClick={onDone}>Cancel</Button></div>
       </form>
     </Card>
@@ -325,7 +338,7 @@ function Gaps({ onFill }: { onFill: (g: Gap) => void }) {
   useEffect(load, [load]);
   return (
     <Card title="Knowledge gaps" icon="alert" tone="warn">
-      <p className="mb-2 text-xs text-muted">Questions Imperium could not answer from approved knowledge.</p>
+      <p className="mb-2 text-xs text-muted">Questions Imperium could not answer from anything it knows.</p>
       <ErrorNote message={error} />
       {!rows ? <Loading /> : rows.length === 0 ? <Empty>No open gaps.</Empty> : (
         <ul className="divide-y divide-line/60 text-sm">

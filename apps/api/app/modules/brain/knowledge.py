@@ -77,7 +77,7 @@ class BatchBody(BaseModel):
 
 
 class Hit(BaseModel):
-    kind: Literal["knowledge", "answer", "decision", "area"]
+    kind: Literal["knowledge", "answer", "decision", "area", "post", "other"]
     id: UUID
     title: str
     snippet: str
@@ -145,15 +145,22 @@ async def list_units(
 
 
 @router.get("/search", response_model=list[Hit])
-async def search_route(_: SignedIn, q: str) -> list[Hit]:
+async def search_route(user: SignedIn, q: str) -> list[Hit]:
     async with db.connection() as conn:
-        return await search(conn, q)
+        return await search(conn, q, private=user.is_founder)
 
 
-async def search(conn: asyncpg.Connection, q: str, limit: int = 10) -> list[Hit]:
+def query_words(q: str) -> list[str]:
+    return [w for w in "".join(c if c.isalnum() else " " for c in q.lower()).split() if len(w) > 2]
+
+
+async def search(
+    conn: asyncpg.Connection, q: str, limit: int = 10, private: bool = False
+) -> list[Hit]:
     """Keyword search over approved knowledge, approved answers and decisions in force.
-    Words are OR-ed so a question in plain language still finds matches."""
-    words = [w for w in "".join(c if c.isalnum() else " " for c in q.lower()).split() if len(w) > 2]
+    Words are OR-ed so a question in plain language still finds matches.
+    `private` adds answers that were given to Bimad only."""
+    words = query_words(q)
     if not words:
         return []
     rows = await conn.fetch(
@@ -165,12 +172,14 @@ async def search(conn: asyncpg.Connection, q: str, limit: int = 10) -> list[Hit]
            union all
            select 'answer', a.id, a.question, left(a.answer, 240), ts_rank(a.search, tq.q)
              from ai.approved_answers a, tq where a.status = 'active' and a.search @@ tq.q
+               and ($3 or not a.founder_only)
            union all
            select 'decision', d.id, d.title, left(d.decision, 240), ts_rank(d.search, tq.q)
              from work.decisions d, tq where d.status = 'active' and d.search @@ tq.q
            order by rank desc limit $2""",
         " | ".join(words),
         limit,
+        private,
     )
     return [Hit(**dict(r)) for r in rows]
 

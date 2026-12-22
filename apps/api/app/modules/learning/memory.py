@@ -137,7 +137,7 @@ async def _answer(conn_free: asyncio.Semaphore, r: asyncpg.Record, founder: UUID
         mode, knows, answer, cost = "none", False, "", 0
         if lib:
             mode, knows, answer = "library", True, lib["answer"]
-        elif ev.hits or ev.areas:
+        elif not ev.empty:
             try:
                 a, res = await compose(r["question"], ev, "memory.test")
             except gateway.AIRefused as e:
