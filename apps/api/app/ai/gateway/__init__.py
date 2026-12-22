@@ -29,6 +29,7 @@ CAPABILITIES: dict[str, int] = {
     # Strategic Advisory Panel: phase 1 because every proposal waits for Bimad (2026-12-21).
     "strategy.propose": 1,
     "strategy.review": 1,  # weekly check of running strategies, for Bimad only
+    "strategy.test": 1,  # six prepared cases, for Bimad only
     "strategy.note": 1,  # the daily Strategic Intelligence Note, for Bimad only
 }
 

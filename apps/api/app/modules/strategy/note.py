@@ -274,14 +274,14 @@ async def _earlier(conn: asyncpg.Connection, day: date) -> list[dict[str, Any]]:
 # What Claude may keep ---------------------------------------------------------------
 
 
-def _clean(ref: str) -> str:
+def clean_ref(ref: str) -> str:
     return ref.strip().strip("[]#")
 
 
 def _evidence(shows: list[AIShows], known: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for s in shows:
-        src = known.get(_clean(s.ref))
+        src = known.get(clean_ref(s.ref))
         if src:
             out.setdefault(src["id"], src | {"shows": cut(s.shows, 300)})
     return list(out.values())
@@ -311,7 +311,7 @@ async def _keep(
 ) -> UUID | None:
     """Save one hypothesis; None when no real record supports or changes it."""
     pro, con = _evidence(h.evidence_for, known), _evidence(h.evidence_against, known)
-    old = opened.get(_clean(h.ref))
+    old = opened.get(clean_ref(h.ref))
     if not (pro or (con and old)):
         log.info("note.hypothesis_dropped", statement=h.statement)
         return None
@@ -365,12 +365,12 @@ def _item(
     i: AIItem, known: dict[str, dict[str, Any]], kept: dict[str, UUID]
 ) -> dict[str, Any] | None:
     """None when the claim has no real record behind it, or too few for its kind."""
-    src = {known[r]["id"]: known[r] for r in map(_clean, i.refs) if r in known}
+    src = {known[r]["id"]: known[r] for r in map(clean_ref, i.refs) if r in known}
     need = 2 if i.kind in ("pattern", "contradiction") else 1
     if len(src) < need:
         log.info("note.item_dropped", kind=i.kind, text=i.text)
         return None
-    hid = kept.get(_clean(i.hypothesis)) if i.hypothesis else None
+    hid = kept.get(clean_ref(i.hypothesis)) if i.hypothesis else None
     return {
         "kind": i.kind,
         "text": cut(i.text, 600),
@@ -438,6 +438,18 @@ async def write_note(day: date) -> str:
     return f"note {note['status']}, {len(note['items'])} items"
 
 
+async def ask_claude(
+    facts: dict[str, Any], more_rules: str = "", capability: str = CAPABILITY
+) -> gateway.AIResult:
+    return await gateway.run(
+        capability,
+        SYSTEM + history.RULES + more_rules,
+        "The company as JSON:\n" + json.dumps(facts, default=str, ensure_ascii=False),
+        AINote,
+        max_tokens=24000,
+    )
+
+
 async def _think(day: date) -> dict[str, Any]:
     async with db.connection() as conn:
         facts, refs = await evidence_pack(conn, day)
@@ -469,13 +481,7 @@ async def _think(day: date) -> dict[str, Any]:
         }
     names = {name: full[uid] for name, uid in ids.items()}
     known = sources(facts, records)
-    res = await gateway.run(
-        CAPABILITY,
-        SYSTEM + history.RULES + (recall.RULES if memory else ""),
-        "The company as JSON:\n" + json.dumps(facts, default=str, ensure_ascii=False),
-        AINote,
-        max_tokens=24000,
-    )
+    res = await ask_claude(facts, recall.RULES if memory else "")
     out: AINote = res.parsed
     kept: dict[str, UUID] = {}
     async with db.transaction() as conn:
@@ -484,7 +490,7 @@ async def _think(day: date) -> dict[str, Any]:
         for h in out.hypotheses:
             hid = await _keep(conn, day, h, opened, known, names)
             if hid:
-                kept[_clean(h.ref)] = hid
+                kept[clean_ref(h.ref)] = hid
                 saved = await conn.fetchrow(
                     "select statement, missing from work.hypotheses where id = $1", hid
                 )

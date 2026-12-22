@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { Badge, Card, Empty, PageSkeleton, Tabs, type BadgeTone } from "@/components/ui";
+import { ReasoningTest } from "@/components/reasoning-test";
 import { api } from "@/lib/api";
 import { fmtDay, fmtTime } from "@/lib/tasks";
 
@@ -48,15 +49,15 @@ type Run = Summary & { results: Result[] };
 type Runs = { planned: { label: string; day: string }[]; runs: Summary[] };
 
 export function MemoryTest({ founder }: { founder: boolean }) {
-  const [tab, setTab] = useState<"questions" | "results">("questions");
+  const [tab, setTab] = useState<"questions" | "results" | "reasoning">("questions");
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted">
+      {tab === "reasoning" ? null : <p className="text-sm text-muted">
         Twenty facts show whether Imperium knows the company. Ten real problems show whether its advice is worth having.
         Joy writes them and Bimad approves them. Anything shared in Company Context, approved knowledge, decisions and Areas counts. There is nothing to link.
-      </p>
-      {founder ? <Tabs label="Memory test" value={tab} onChange={setTab} items={[["questions", "Questions"], ["results", "Answers to mark"]]} /> : null}
-      {tab === "questions" ? <Questions founder={founder} /> : <Results />}
+      </p>}
+      {founder ? <Tabs label="Memory test" value={tab} onChange={setTab} items={[["questions", "Questions"], ["results", "Answers to mark"], ["reasoning", "Reasoning test"]]} /> : null}
+      {tab === "questions" ? <Questions founder={founder} /> : tab === "results" ? <Results /> : <ReasoningTest />}
     </div>
   );
 }
