@@ -78,9 +78,9 @@ do $$ begin
   end;
 end $$;
 
--- Approved defaults.
+-- Approved defaults (the cap was raised from 15 to 20 in 0054).
 do $$ begin
-  if (select value from core.settings where key = 'strategy_monthly_cap_usd') <> '15'::jsonb
+  if (select value from core.settings where key = 'strategy_monthly_cap_usd') <> '20'::jsonb
      or (select value from core.settings where key = 'strategy_max_proposals') <> '3'::jsonb
      or (select value->>'weekday' from core.settings where key = 'strategy_cadence') <> 'sat' then
     raise exception 'strategy settings wrong';

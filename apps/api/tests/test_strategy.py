@@ -339,7 +339,7 @@ def test_strategy_has_its_own_cap(api: TestClient, database: str) -> None:
     from app.core import db
 
     assert gateway.CAPABILITIES["strategy.propose"] == 1  # every output waits for Bimad
-    assert gateway.SUB_CAPS["strategy."] == ("strategy_monthly_cap_usd", 15.0)
+    assert gateway.SUB_CAPS["strategy."] == ("strategy_monthly_cap_usd", 20.0)
 
     async def go() -> Any:
         app_pool = db._pool
@@ -350,7 +350,7 @@ def test_strategy_has_its_own_cap(api: TestClient, database: str) -> None:
             await db.close_pool()
             db._pool = app_pool
 
-    assert asyncio.run(go()) == 15.0
+    assert asyncio.run(go()) == 20.0
 
 
 def test_evidence_covers_four_weeks_outcomes_and_old_records(
