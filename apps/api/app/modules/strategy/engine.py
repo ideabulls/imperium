@@ -579,6 +579,7 @@ async def run_review(
     objective_id: UUID | None = None,
     category: str | None = None,
     idea: str | None = None,
+    hypothesis_id: UUID | None = None,
 ) -> str:
     """One strategy run. Writes drafts and tells Bimad; returns a short note."""
     async with db.connection() as conn:
@@ -650,10 +651,10 @@ async def run_review(
             body = to_body(p, refs, staff)
             if body is None:
                 continue
-            await conn.execute(
+            draft_id = await conn.fetchval(
                 """insert into ai.drafts (capability_key, risk, review_window, title, body,
                        rationale, read_corrections)
-                   values ($1, 'high', 1, $2, $3, $4, $5)""",
+                   values ($1, 'high', 1, $2, $3, $4, $5) returning id""",
                 CAPABILITY,
                 ("Idea tested: " if idea else "Strategy: ") + p.title[:180],
                 body,
@@ -661,6 +662,12 @@ async def run_review(
                 memory.corrections if memory else [],
             )
             made += 1
+            if hypothesis_id:
+                await conn.execute(
+                    "update work.hypotheses set draft_id = $2 where id = $1",
+                    hypothesis_id,
+                    draft_id,
+                )
     dropped = min(len(out.proposals), limit) - made
     note = (
         f"{made} strategy proposal(s) are waiting in your queue"
@@ -694,4 +701,5 @@ async def job(payload: dict[str, Any]) -> str:
         objective_id=UUID(str(oid)) if oid else None,
         category=payload.get("category"),
         idea=payload.get("idea"),
+        hypothesis_id=UUID(hid) if (hid := payload.get("hypothesis_id")) else None,
     )

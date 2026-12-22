@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from app.ai import gateway
 from app.core import clock, db
 from app.modules.learning import recall
-from app.modules.strategy import history
+from app.modules.strategy import history, questions
 from app.modules.strategy.engine import _same_subject, _setting, _staff, evidence_pack
 from app.modules.strategy.history import cut
 
@@ -125,8 +125,11 @@ Hypotheses:
   N2 and so on. Do not return one that Bimad decided, or a new one that says the same as another.
 - supported means at least 2 records from 2 people point to it; weakened means records speak
   against it. Bimad alone confirms or rejects.
-- A question in missing goes to the person by name if Bimad agrees. Never reveal in it what is in
-  someone's Daily Log or in a post marked only_bimad.
+- A question in missing goes to the person by name if Bimad agrees. Ask for one fact they can find
+  out, in words that make sense on their own. Never reveal in it the hypothesis, or what someone
+  else wrote in a check-in, a Daily Log or a post marked only_bimad.
+- questions under a hypothesis are already asked. An answer is evidence: return the hypothesis with
+  the answer for or against it. Do not ask again what was asked or what Bimad refused.
 
 Use only the records given, and give the refs for every claim. Never invent names, figures or dates.
 No judgement of anyone's character and no ranking of people. Write plainly and briefly. Do not write
@@ -208,7 +211,9 @@ def _brief_evidence(ev: list[dict[str, Any]]) -> list[str]:
     return [f"{e.get('who') or e['record']}, {e.get('day')}: {e['shows']}" for e in ev[-8:]]
 
 
-async def _hypotheses(conn: asyncpg.Connection) -> tuple[dict[str, Any], dict[str, asyncpg.Record]]:
+async def _hypotheses(
+    conn: asyncpg.Connection, records: dict[str, tuple[str, UUID]]
+) -> tuple[dict[str, Any], dict[str, asyncpg.Record]]:
     """Facts for Claude, and the open hypotheses by ref (H and their number)."""
     rows = await conn.fetch(
         """select * from work.hypotheses where status not in ('confirmed', 'rejected')
@@ -219,6 +224,20 @@ async def _hypotheses(conn: asyncpg.Connection) -> tuple[dict[str, Any], dict[st
         """select statement, status, verdict_note from work.hypotheses
             where status in ('confirmed', 'rejected') order by decided_at desc limit 20"""
     )
+    asked = await questions.of(conn, [r["id"] for r in rows])
+    ref_of = {rid: ref for ref, (_, rid) in records.items()}
+
+    def _asked(q: dict[str, Any]) -> dict[str, Any]:
+        fact = {"person": q["person"], "question": q["question"], "state": q["state"]}
+        if q["state"] == "refused":
+            fact["bimad_said"] = q["reject_reason"]
+        if q["state"] == "answered" and q["checkin_item_id"]:
+            ref = ref_of.get(q["checkin_item_id"]) or f"Q{len(records) + 1}"
+            records[ref] = ("checkin_item", q["checkin_item_id"])
+            day = q["answered_at"].astimezone(clock.WAT).date().isoformat()
+            fact |= {"ref": ref, "day": day, "answer": cut(q["answer"], 600)}
+        return fact
+
     return {
         "open_hypotheses": [
             {
@@ -231,6 +250,7 @@ async def _hypotheses(conn: asyncpg.Connection) -> tuple[dict[str, Any], dict[st
                 "against": _brief_evidence(r["evidence_against"]),
                 "rivals": r["rivals"],
                 "missing": [m["what"] for m in r["missing"]],
+                "questions": [_asked(q) for q in asked.get(str(r["id"]), [])],
             }
             for r in rows
         ],
@@ -433,7 +453,7 @@ async def _think(day: date) -> dict[str, Any]:
                 "headline": "Nothing new was reported since the last note.",
                 "items": [],
             }
-        about, opened = await _hypotheses(conn)
+        about, opened = await _hypotheses(conn, records)
         # Older records that belong to something Imperium is already watching.
         subject = " ".join(
             dict.fromkeys(w for r in opened.values() for w in r["search_words"].split())
@@ -462,10 +482,24 @@ async def _think(day: date) -> dict[str, Any]:
     out: AINote = res.parsed
     kept: dict[str, UUID] = {}
     async with db.transaction() as conn:
+        room = questions.MAX_NEW
+        staff = await _staff(conn)
         for h in out.hypotheses:
             hid = await _keep(conn, day, h, opened, known, names)
             if hid:
                 kept[_clean(h.ref)] = hid
+                saved = await conn.fetchrow(
+                    "select statement, missing from work.hypotheses where id = $1", hid
+                )
+                room -= await questions.propose(
+                    conn,
+                    hid,
+                    saved["statement"],
+                    saved["missing"],
+                    staff,
+                    list(_with_ref(facts)),
+                    room,
+                )
     kept = {ref: r["id"] for ref, r in opened.items()} | kept
     items = [x for x in (_item(i, known, kept) for i in out.items) if x][:MAX_ITEMS]
     return {
