@@ -7,10 +7,10 @@ import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { Icon, type IconName } from "@/components/icons";
 import { AiTag, Badge, Card, Empty, Loading } from "@/components/ui";
 import { api } from "@/lib/api";
+import type { Source } from "@/lib/strategy";
 import { fmtDay, fmtTime } from "@/lib/tasks";
 
 type Mark = "useful" | "partly_useful" | "not_useful";
-type Source = { record: string; id: string; label: "raw" | "verified"; who: string | null; day: string | null; title: string; text: string; shows: string | null };
 type Item = { kind: string; text: string; why: string; sources: Source[]; hypothesis_id: string | null; mark: Mark | null };
 type Question = { person: string; question: string; state: "waiting_for_bimad" | "asked" | "answered" | "refused" | "cancelled"; answer: string | null };
 type Hypothesis = {
@@ -46,7 +46,7 @@ const PROPOSAL: Record<string, string> = { draft: "Its strategy proposal is in y
 
 const href = (s: Source) => (s.record === "task" ? `/tasks/${s.id}` : s.record === "hub_post" ? `/context#${s.id}` : null);
 
-function Sources({ rows }: { rows: Source[] }) {
+export function Sources({ rows }: { rows: Source[] }) {
   return (
     <ul className="flex flex-col gap-2 text-sm">
       {rows.map((s) => {

@@ -29,7 +29,7 @@ const field = fieldClass;
 function mainText(d: Draft) {
   const b = d.body;
   if (d.capability_key === "ask.answer") return String(b.answer ?? "");
-  return String(b.text ?? b.question ?? b.answer ?? JSON.stringify(b));
+  return String(b.text ?? b.question ?? b.title ?? b.answer ?? JSON.stringify(b));
 }
 
 function DraftCard({ d, onDone }: { d: Draft; onDone: () => void }) {
@@ -38,7 +38,7 @@ function DraftCard({ d, onDone }: { d: Draft; onDone: () => void }) {
   const [why, setWhy] = useState("");
   const [fix, setFix] = useState<Correction>(NO_CORRECTION);
   const [error, setError] = useState<string | null>(null);
-  const key = d.capability_key === "ask.answer" ? "answer" : "text" in d.body ? "text" : "question" in d.body ? "question" : "answer" in d.body ? "answer" : null;
+  const key = d.capability_key === "ask.answer" ? "answer" : "text" in d.body ? "text" : "question" in d.body ? "question" : "title" in d.body ? "title" : "answer" in d.body ? "answer" : null;
   async function decide(decision: "approve" | "reject", extra: Record<string, unknown> = {}) {
     setError(null);
     try {

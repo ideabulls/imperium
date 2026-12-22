@@ -59,6 +59,8 @@ export type Proposal = {
   metrics: Metric[];
 };
 
+// A record behind a claim: "raw" is what someone reported, "verified" is confirmed by Bimad.
+export type Source = { record: string; id: string; label: "raw" | "verified"; who: string | null; day: string | null; title: string; text: string; shows?: string | null };
 export type InitiativeTask = { id: string; number: number; title: string; owner_name: string | null; state: string; due_on: string | null; overdue: boolean };
 export type InitiativeMetric = { id: string; title: string; unit: string | null; start_value: number; current_value: number | null; target_value: number | null; status: string };
 
@@ -102,7 +104,18 @@ export type Initiative = {
 
 export const SHARE: [string, string][] = [["none", "None of it"], ["partly", "Part of it"], ["mainly", "Most of it"]];
 
-export type InitiativeDetail = Initiative & { tasks: InitiativeTask[]; metrics: InitiativeMetric[] };
+export type InitiativeReview = {
+  day: string;
+  health: string;
+  reasons: string[];
+  summary: string | null;
+  advice: "continue" | "adjust" | "stop" | null;
+  assumptions: { assumption: string; now: "holds" | "doubtful" | "wrong"; why: string }[];
+  sources: Source[];
+};
+export type InitiativeDetail = Initiative & { tasks: InitiativeTask[]; metrics: InitiativeMetric[]; reviews: InitiativeReview[] };
+export const REVIEW_ADVICE = { continue: "Imperium advises: continue", adjust: "Imperium advises: change the approach", stop: "Imperium advises: stop" } as const;
+export const ASSUMPTION = { holds: "still holds", doubtful: "in doubt", wrong: "looks wrong" } as const;
 
 export function money(amount: string | number | null | undefined, currency: string | null | undefined) {
   if (amount === null || amount === undefined || amount === "") return null;

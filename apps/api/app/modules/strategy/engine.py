@@ -248,6 +248,8 @@ async def evidence_pack(
             """select i.id, 'S-' || i.number as ref, i.title, i.category, i.status, i.health,
                       o.title as objective, u.full_name as lead, i.review_on::text,
                       i.ends_on::text,
+                      (select r.summary from work.initiative_reviews r where r.initiative_id = i.id
+                        order by r.day desc limit 1) as last_review,
                       (select count(*) from work.tasks t where t.initiative_id = i.id
                          and t.state not in ('done', 'verified', 'cancelled'))::int as open_tasks
                  from work.initiatives i join work.objectives o on o.id = i.objective_id

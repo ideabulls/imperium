@@ -56,6 +56,7 @@ EXPORT_TABLES = [
     "work.meetings",
     "work.decisions",
     "work.hypotheses",
+    "work.initiative_reviews",
     "work.weekly_reports",
     "work.learning_reports",
     "knowledge.hub_posts",

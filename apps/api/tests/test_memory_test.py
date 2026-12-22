@@ -124,7 +124,8 @@ def _ai(monkeypatch: pytest.MonkeyPatch, fail: list[bool]) -> list[str]:
         out: Any = AIAnswer(answered=True, answer="We work from Lagos.", used_ids=[])
         if schema is AIAdvice:
             lists = dict.fromkeys(
-                ("reasons", "risks", "next_steps", "unknown", "conflicts", "used"), []
+                ("reasons", "alternatives", "risks", "next_steps", "unknown", "conflicts", "used"),
+                [],
             )
             out = AIAdvice(recommendation="Ask for a deposit.", **lists)
         return gateway.AIResult(out, "m", 20_000, None)

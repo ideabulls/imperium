@@ -199,9 +199,12 @@ async def create_suggested_task(
     by: UUID,
     due_on: Any = None,
     draft_id: UUID | None = None,
+    initiative_id: UUID | None = None,
 ) -> tuple[UUID, int]:
-    """An approved task proposal from a Daily Log: assigned straight to the
-    person, with the usual acknowledgement clock."""
+    """An approved task proposal from a Daily Log or, with initiative_id, from the weekly
+    review of a strategy: assigned straight to the person, with the usual
+    acknowledgement clock."""
+    origin = "the weekly strategy review" if initiative_id else "a Daily Log"
     hours = await conn.fetchval(
         "select (value #>> '{}')::numeric from core.settings where key = 'task_ack_working_hours'"
     )
@@ -214,9 +217,8 @@ async def create_suggested_task(
         title = f"{title} (from Daily Log)"
     r = await conn.fetchrow(
         """insert into work.tasks (title, description, owner_id, priority, due_on, original_due_on,
-               state, assigned_at, ack_due_at, created_by, source, source_draft_id)
-           values ($1, 'Suggested by Imperium from a Daily Log, approved by Bimad', $2, 'normal',
-                   $3, $3, 'assigned', now(), $4, $5, 'ai', $6)
+               state, assigned_at, ack_due_at, created_by, source, source_draft_id, initiative_id)
+           values ($1, $7, $2, 'normal', $3, $3, 'assigned', now(), $4, $5, 'ai', $6, $8)
            returning id, number""",
         title[:200],
         owner_id,
@@ -224,12 +226,15 @@ async def create_suggested_task(
         ack_due,
         by,
         draft_id,
+        f"Suggested by Imperium from {origin}, approved by Bimad",
+        initiative_id,
     )
     await conn.execute(
         """insert into work.task_events (task_id, actor_id, kind, to_state, note)
-           values ($1, $2, 'created', 'assigned', 'From a Daily Log')""",
+           values ($1, $2, 'created', 'assigned', $3)""",
         r["id"],
         by,
+        f"From {origin}",
     )
     await conn.execute(
         """insert into core.notifications (recipient_id, kind, record_type, record_id, title)

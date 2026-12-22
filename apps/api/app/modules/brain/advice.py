@@ -16,6 +16,7 @@ from app.core import clock
 from app.modules.brain.knowledge import Hit
 from app.modules.strategy import history
 from app.modules.strategy.engine import evidence_pack
+from app.modules.strategy.note import hypotheses
 
 _ADVICE = set(
     """should shall recommend recommendation advise advice suggest suggestion suggestions strategy
@@ -40,6 +41,9 @@ def wants_advice(question: str) -> bool:
 class AIAdvice(BaseModel):
     recommendation: str = Field(description="Your position, 1 to 3 sentences. Answers the question")
     reasons: list[str] = Field(description="Up to 5, each tied to what is happening in the company")
+    alternatives: list[str] = Field(
+        description="Up to 3 other explanations of the same records, and what would tell them apart"
+    )
     risks: list[str] = Field(description="Up to 3, each with how to limit it")
     next_steps: list[str] = Field(description="Up to 5: who does what, by when")
     unknown: list[str] = Field(description="Up to 3 missing facts that could change the advice")
@@ -59,6 +63,9 @@ experienced partner in the business, not like a search engine.
   together. Never just list or repeat them.
 - Facts about the company come only from the records. You may add general business judgement, but
   say that it is general. Never invent names, figures, clients or dates.
+- A connection between records is a hypothesis, not a fact. Say may or possible, and give the other
+  explanations in alternatives. Never call demand, a cause or a benefit proven.
+- open_hypotheses, when given, are what Imperium already watches: say when the question touches one.
 - Little evidence is no reason to refuse. Give the best view it allows, say how sure you are, and
   name what is missing.
 - Shared posts are what one person said on one day, not checked. Approved knowledge, decisions and
@@ -67,7 +74,7 @@ experienced partner in the business, not like a search engine.
 - Challenge the question itself, also when Bimad asks, if the evidence points elsewhere.
 - Next steps name a person from the list, chosen by area, and a date.
 - Money stays in its own currency. No judgement of anyone's character.
-- Write plainly, at most 300 words in all. Do not write refs in the text; list them in used."""
+- Write plainly, at most 350 words in all. Do not write refs in the text; list them in used."""
 
 _FOR_BIMAD = """
 Bimad asks, and only Bimad reads the answer. You may use Daily Logs and private posts."""
@@ -129,7 +136,9 @@ async def picture(
     for the question, however old: (record type, id, fact)."""
     facts, refs = await evidence_pack(conn, clock.now_wat().date())
     records = dict(refs["records"])
-    if not founder:
+    if founder:
+        facts["open_hypotheses"] = (await hypotheses(conn, records))[0]["open_hypotheses"]
+    else:
         facts = _staff_view(facts, name)
     shown = {records[r][1] for r in _titles(facts) if r in records}
     extra: list[dict[str, Any]] = []
@@ -147,6 +156,7 @@ async def picture(
             title=title,
             snippet="",
             rank=1.0,
+            verified=records[ref][0] in history.VERIFIED,
         )
         for ref, title in _titles(facts).items()
         if ref in records
@@ -159,6 +169,7 @@ def as_text(a: AIAdvice) -> str:
     out = [a.recommendation.strip()]
     for title, lines, n in (
         ("Why", a.reasons, 5),
+        ("What else could explain it", a.alternatives, 3),
         ("Risks", a.risks, 3),
         ("Next steps", a.next_steps, 5),
         ("What I don't know yet", a.unknown, 3),

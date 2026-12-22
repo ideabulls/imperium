@@ -24,7 +24,7 @@ from app.core import clock, db
 from app.modules.learning import recall
 from app.modules.strategy import history, questions
 from app.modules.strategy.engine import _same_subject, _setting, _staff, evidence_pack
-from app.modules.strategy.history import cut
+from app.modules.strategy.history import VERIFIED, cut
 
 log = structlog.get_logger()
 
@@ -33,9 +33,6 @@ MAX_ITEMS = 7
 OPEN_HYPOTHESES = 30
 EVIDENCE_KEPT = 30
 FIRST_DAYS = 7  # what counts as new the very first time
-
-# Confirmed by Bimad. Everything else is what one person reported.
-VERIFIED = {"knowledge_unit", "decision", "objective", "initiative"}
 
 Kind = Literal[
     "signal",
@@ -211,7 +208,7 @@ def _brief_evidence(ev: list[dict[str, Any]]) -> list[str]:
     return [f"{e.get('who') or e['record']}, {e.get('day')}: {e['shows']}" for e in ev[-8:]]
 
 
-async def _hypotheses(
+async def hypotheses(
     conn: asyncpg.Connection, records: dict[str, tuple[str, UUID]]
 ) -> tuple[dict[str, Any], dict[str, asyncpg.Record]]:
     """Facts for Claude, and the open hypotheses by ref (H and their number)."""
@@ -453,7 +450,7 @@ async def _think(day: date) -> dict[str, Any]:
                 "headline": "Nothing new was reported since the last note.",
                 "items": [],
             }
-        about, opened = await _hypotheses(conn, records)
+        about, opened = await hypotheses(conn, records)
         # Older records that belong to something Imperium is already watching.
         subject = " ".join(
             dict.fromkeys(w for r in opened.values() for w in r["search_words"].split())

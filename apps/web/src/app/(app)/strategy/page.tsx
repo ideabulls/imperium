@@ -7,9 +7,10 @@ import { Bar, type Signal } from "@/components/charts";
 import { ChoiceRow } from "@/components/choice-row";
 import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { Icon } from "@/components/icons";
+import { Sources } from "@/components/intelligence-note";
 import { AiTag, Badge, Card, Empty, PageTitle, Skeleton, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
-import { CATEGORY, GROWTH, HEALTH, HEALTH_TONE, money, SHARE, STATUS, type Initiative, type InitiativeDetail, type InitiativeMetric } from "@/lib/strategy";
+import { ASSUMPTION, CATEGORY, GROWTH, HEALTH, HEALTH_TONE, money, REVIEW_ADVICE, SHARE, STATUS, type Initiative, type InitiativeDetail, type InitiativeMetric, type InitiativeReview } from "@/lib/strategy";
 import { fmtDay, STATE_LABEL } from "@/lib/tasks";
 
 type Objective = { id: string; title: string };
@@ -163,6 +164,41 @@ function MetricRow({ m, canUpdate, onSaved }: { m: InitiativeMetric; canUpdate: 
   );
 }
 
+// What the Saturday review found. Founder only.
+function Reviews({ rows }: { rows: InitiativeReview[] }) {
+  const [last, ...older] = rows;
+  return (
+    <Section title={`Weekly review, ${fmtDay(last.day)}`} icon="sparkle" tone="border-ai/25 bg-ai/[0.05]">
+      <div className="flex flex-col gap-2.5 text-ink">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone={HEALTH_TONE[last.health] ?? "neutral"}>{(HEALTH[last.health] ?? [last.health])[0]}</Badge>
+          {last.advice ? <AiTag status="Analysis, not fact" /> : null}
+        </div>
+        {last.reasons.length ? <p className="text-muted">{last.reasons.join(". ")}.</p> : null}
+        {last.summary ? <p className="leading-relaxed">{last.summary}</p> : <p className="text-muted">Checked by numbers only: Imperium&apos;s AI was not available.</p>}
+        {last.advice ? <p className="font-medium">{REVIEW_ADVICE[last.advice]}</p> : null}
+        {last.assumptions.map((a, n) => (
+          <p key={n}><span className="font-medium">Assumption {ASSUMPTION[a.now]}:</span> {a.assumption} <span className="text-muted">({a.why})</span></p>
+        ))}
+        {last.sources.length ? (
+          <details>
+            <summary className="cursor-pointer font-medium text-brand">Based on {last.sources.length} record{last.sources.length === 1 ? "" : "s"}</summary>
+            <div className="mt-2"><Sources rows={last.sources} /></div>
+          </details>
+        ) : null}
+        {older.length ? (
+          <details>
+            <summary className="cursor-pointer font-medium text-brand">Earlier reviews</summary>
+            <ul className="mt-2 flex flex-col gap-2">
+              {older.map((r) => <li key={r.day}><span className="font-medium">{fmtDay(r.day)}, {(HEALTH[r.health] ?? [r.health])[0].toLowerCase()}:</span> {r.summary ?? r.reasons.join(". ")}</li>)}
+            </ul>
+          </details>
+        ) : null}
+      </div>
+    </Section>
+  );
+}
+
 const NO_ACTUAL: { amount: string; currency: string; evidence: string; share: string | null } = { amount: "", currency: "NGN", evidence: "", share: null };
 
 function Detail({ id, founder, meId, onChanged }: { id: string; founder: boolean; meId: string; onChanged: () => void }) {
@@ -212,6 +248,7 @@ function Detail({ id, founder, meId, onChanged }: { id: string; founder: boolean
         <Icon name="user" size={15} className="text-muted" /><span className="font-semibold">Lead:</span> {d.lead_name}
         {d.contributor_names.length ? <span className="text-muted">· with {d.contributor_names.join(", ")}</span> : null}
       </p>
+      {d.reviews.length ? <Reviews rows={d.reviews} /> : null}
       <Section title="Success measures" icon="target">
         {d.metrics.length === 0 ? <Empty>None.</Empty> : (
           <ul className="flex flex-col gap-3">

@@ -351,6 +351,12 @@ async def memory_run(payload: dict[str, Any]) -> str:
     return await run_job(payload)
 
 
+async def strategy_review(payload: dict[str, Any]) -> str:
+    from app.modules.strategy.review import job as run_job
+
+    return await run_job(payload)
+
+
 async def strategy_note(payload: dict[str, Any]) -> str:
     from app.modules.strategy.note import job as run_job
 
@@ -359,6 +365,7 @@ async def strategy_note(payload: dict[str, Any]) -> str:
 
 HANDLERS: dict[str, Handler] = {
     "strategy.note": strategy_note,
+    "strategy.review": strategy_review,
     "memory.schedule": memory_schedule,
     "memory.run": memory_run,
     "strategy.propose": strategy_propose,

@@ -34,6 +34,7 @@ def ai(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
             out = AIAdvice(
                 recommendation="Start with cement companies.",
                 reasons=["Three buyers asked for it."],
+                alternatives=["Buyers were only polite: ask for a deposit"],
                 risks=[],
                 next_steps=["Abdul calls them by Friday."],
                 unknown=["Their budgets."],
@@ -199,3 +200,25 @@ def test_rejected_advice_is_not_a_gap_for_joy(lib: Library, ai: list[dict[str, A
     )
     assert r.status_code == 200, r.text
     assert lib.sql("select count(*) from knowledge.gaps") == 0
+
+
+def test_the_asker_can_choose_the_mode(lib: Library, ai: list[dict[str, Any]]) -> None:  # noqa: F811
+    _company(lib)
+
+    def ask(question: str, mode: str) -> dict[str, Any]:
+        r = lib.api.post("/api/v1/ask", headers=h(lib.f), json={"question": question, "mode": mode})
+        assert r.status_code == 201, r.text
+        return dict(r.json())
+
+    # The wording says advice, Bimad says facts; and the other way round.
+    assert ask("Should we focus on cement buyers?", "knowledge")["advice"] is False
+    assert ai[-1]["cap"] == "ask.answer"
+    assert ask("Who asked for cement at the fair?", "chairman")["advice"] is True
+    assert ai[-1]["cap"] == "ask.advice" and "open_hypotheses" in ai[-1]["text"]
+    assert ask("Who asked for cement at the fair?", "auto")["advice"] is False
+    chairman = next(
+        q for q in lib.api.get("/api/v1/ask/mine", headers=h(lib.f)).json() if q["advice"]
+    )
+    # Other explanations are always part of it, and each source says if it is confirmed.
+    assert "What else could explain it:\n• Buyers were only polite" in chairman["draft"]
+    assert {s["verified"] for s in chairman["sources"]} == {True, False}

@@ -82,6 +82,8 @@ class Hit(BaseModel):
     title: str
     snippet: str
     rank: float
+    # Confirmed by Bimad, or only reported by someone? None: the kind says it.
+    verified: bool | None = None
 
 
 class Gap(BaseModel):
