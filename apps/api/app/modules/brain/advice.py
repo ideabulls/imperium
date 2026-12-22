@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from app.ai import gateway
 from app.core import clock
 from app.modules.brain.knowledge import Hit
+from app.modules.strategy import history
 from app.modules.strategy.engine import evidence_pack
 
 _ADVICE = set(
@@ -172,7 +173,7 @@ async def advise(
 ) -> tuple[AIAdvice, gateway.AIResult]:
     res = await gateway.run(
         capability,
-        SYSTEM + (_FOR_BIMAD if founder else _FOR_STAFF.format(name=name)),
+        SYSTEM + (history.RULES + _FOR_BIMAD if founder else _FOR_STAFF.format(name=name)),
         f"Question: {question}\n\nThe company as JSON:\n"
         + json.dumps(facts, ensure_ascii=False, default=str),
         AIAdvice,

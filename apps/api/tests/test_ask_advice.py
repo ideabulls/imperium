@@ -139,7 +139,14 @@ def test_staff_advice_holds_nothing_private(lib: Library, ai: list[dict[str, Any
 
 def test_bimad_gets_advice_from_everything(lib: Library, ai: list[dict[str, Any]]) -> None:  # noqa: F811
     _company(lib)
-    # shared long ago, still known
+    # said long ago, still known
+    lib.sql(
+        """insert into work.daily_logs (user_id, day, did, blocked, need, learned, status,
+               submitted_at)
+           values ($1::uuid, current_date - 300, 'Lost a cement tender on price',
+                   'no', 'no', 'no', 'on_time', now())""",
+        lib.abdul,
+    )
     lib.sql(
         """insert into knowledge.hub_posts (author_id, title, body, created_at)
            values ($1::uuid, 'Old fair', 'Cement margins were thin', now() - interval '1 year')""",
@@ -149,6 +156,7 @@ def test_bimad_gets_advice_from_everything(lib: Library, ai: list[dict[str, Any]
     for x in ("POST", "INPUT", "LOG", "MEETING", "JOB", "TASK"):
         assert f"SECRET-{x}" in ai[0]["text"], x
     assert "Cement margins were thin" in ai[0]["text"]
+    assert "Lost a cement tender on price" in ai[0]["text"]
     mine = lib.api.get("/api/v1/ask/mine", headers=h(lib.f)).json()[0]
     assert mine["id"] == r["id"] and mine["answer"] is None
     assert mine["draft"].startswith("Start with cement companies.\n\nWhy:\n• Three buyers")
