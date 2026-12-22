@@ -217,7 +217,7 @@ class Requested(BaseModel):
     message: str
 
 
-async def _enqueue(
+async def enqueue(
     payload: dict[str, Any], user: CurrentUser, request: Request, tasks: BackgroundTasks
 ) -> Requested:
     from app.jobs.runner import run_jobs
@@ -250,7 +250,7 @@ async def _enqueue(
 async def ask(body: AskBody, user: Founder, request: Request, tasks: BackgroundTasks) -> Requested:
     """Ask for strategies now, optionally focused on one objective or category."""
     payload = {k: str(v) for k, v in body.model_dump().items() if v is not None}
-    return await _enqueue(payload, user, request, tasks)
+    return await enqueue(payload, user, request, tasks)
 
 
 @router.post("/test-idea", response_model=Requested, status_code=202)
@@ -258,4 +258,4 @@ async def test_idea(
     body: IdeaBody, user: Founder, request: Request, tasks: BackgroundTasks
 ) -> Requested:
     """Bimad's idea or assumption: built into a strategy, or challenged with evidence."""
-    return await _enqueue({"idea": body.idea.strip()}, user, request, tasks)
+    return await enqueue({"idea": body.idea.strip()}, user, request, tasks)

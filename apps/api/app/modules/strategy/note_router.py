@@ -12,6 +12,8 @@ from app.core import clock, db
 from app.core.audit import write_audit
 from app.core.errors import ApiError
 from app.core.security import Founder
+from app.modules.strategy import questions
+from app.modules.strategy.router import Requested, enqueue
 
 router = APIRouter(prefix="/strategy", tags=["strategy"])
 
@@ -44,6 +46,13 @@ class Missing(BaseModel):
     question: str
 
 
+class Question(BaseModel):
+    person: str
+    question: str
+    state: Literal["waiting_for_bimad", "asked", "answered", "refused", "cancelled"]
+    answer: str | None
+
+
 class Hypothesis(BaseModel):
     id: UUID
     number: int
@@ -58,6 +67,9 @@ class Hypothesis(BaseModel):
     last_seen: date
     verdict_note: str | None
     decided_at: datetime | None
+    questions: list[Question]
+    # The strategy proposal made from it: draft (in the queue), approved or rejected.
+    proposal: str | None
 
 
 class Note(BaseModel):
@@ -91,8 +103,16 @@ def _writing(note: dict[str, Any]) -> bool:
     ) > clock.now_wat() - timedelta(minutes=10)
 
 
-def _hypothesis(r: asyncpg.Record) -> Hypothesis:
-    return Hypothesis(**{k: r[k] for k in Hypothesis.model_fields})
+async def _hypotheses(conn: asyncpg.Connection, where: str, *args: Any) -> list[Hypothesis]:
+    rows = await conn.fetch(
+        f"""select h.*, case when d.status = 'edited_approved' then 'approved'
+                             else d.status::text end as proposal
+              from work.hypotheses h left join ai.drafts d on d.id = h.draft_id
+             where {where}""",
+        *args,
+    )
+    asked = await questions.of(conn, [r["id"] for r in rows])
+    return [Hypothesis(**dict(r), questions=asked.get(str(r["id"]), [])) for r in rows]
 
 
 async def _note(conn: asyncpg.Connection, day: date) -> Note:
@@ -104,8 +124,7 @@ async def _note(conn: asyncpg.Connection, day: date) -> Note:
     if n["status"] == "running" and not _writing(n):
         n |= {"status": "off", "reason": "It was interrupted"}
     ids = [i["hypothesis_id"] for i in n["items"] if i["hypothesis_id"]]
-    rows = await conn.fetch("select * from work.hypotheses where id = any($1::uuid[])", ids)
-    return Note(day=day, hypotheses=[_hypothesis(r) for r in rows], **n)
+    return Note(day=day, hypotheses=await _hypotheses(conn, "h.id = any($1::uuid[])", ids), **n)
 
 
 @router.get("/note", response_model=Note)
@@ -173,13 +192,12 @@ async def mark(n: int, body: MarkBody, _: Founder) -> Note:
 @router.get("/hypotheses", response_model=list[Hypothesis])
 async def hypotheses(_: Founder, status: Literal["open", "decided"] = "open") -> list[Hypothesis]:
     where = (
-        "status not in ('confirmed', 'rejected') order by last_seen desc, number desc"
+        "h.status not in ('confirmed', 'rejected') order by h.last_seen desc, h.number desc"
         if status == "open"
-        else "status in ('confirmed', 'rejected') order by decided_at desc"
+        else "h.status in ('confirmed', 'rejected') order by h.decided_at desc"
     )
     async with db.connection() as conn:
-        rows = await conn.fetch(f"select * from work.hypotheses where {where} limit 100")
-    return [_hypothesis(r) for r in rows]
+        return await _hypotheses(conn, f"{where} limit 100")
 
 
 @router.post("/hypotheses/{hid}/verdict", response_model=Hypothesis)
@@ -210,4 +228,31 @@ async def verdict(hid: UUID, body: VerdictBody, user: Founder, request: Request)
             before={"status": old["status"]},
             after={"status": r["status"], "note": why},
         )
-        return _hypothesis(r)
+        if not reopen:
+            await questions.withdraw(conn, hid)
+        return (await _hypotheses(conn, "h.id = $1", hid))[0]
+
+
+@router.post("/hypotheses/{hid}/propose", response_model=Requested, status_code=202)
+async def propose(hid: UUID, user: Founder, request: Request, tasks: BackgroundTasks) -> Requested:
+    """Turn a hypothesis Bimad likes into a strategy proposal for the queue."""
+    async with db.connection() as conn:
+        found = await _hypotheses(conn, "h.id = $1", hid)
+    if not found:
+        raise ApiError(404, "not_found", "No such hypothesis")
+    h = found[0]
+    if h.status == "rejected":
+        raise ApiError(409, "rejected", "You rejected this one. Open it again first")
+    if h.proposal in ("draft", "approved"):
+        raise ApiError(409, "exists", "It already has a proposal")
+
+    def lines(rows: list[Source]) -> str:
+        return "; ".join(f"{s.shows} ({s.who or s.title}, {s.day})" for s in rows) or "none"
+
+    idea = (
+        f"{h.statement}\nIt is {h.status}, not a fact.\nFor: {lines(h.evidence_for)}\n"
+        f"Against: {lines(h.evidence_against)}\nOther explanations: {'; '.join(h.rivals)}\n"
+        f"Still missing: {'; '.join(m.what for m in h.missing)}\n"
+        "While facts are missing, prefer a small, cheap test with a clear measure."
+    )
+    return await enqueue({"idea": idea, "hypothesis_id": str(hid)}, user, request, tasks)

@@ -12,10 +12,11 @@ import { fmtDay, fmtTime } from "@/lib/tasks";
 type Mark = "useful" | "partly_useful" | "not_useful";
 type Source = { record: string; id: string; label: "raw" | "verified"; who: string | null; day: string | null; title: string; text: string; shows: string | null };
 type Item = { kind: string; text: string; why: string; sources: Source[]; hypothesis_id: string | null; mark: Mark | null };
+type Question = { person: string; question: string; state: "waiting_for_bimad" | "asked" | "answered" | "refused" | "cancelled"; answer: string | null };
 type Hypothesis = {
   id: string; number: number; kind: string; statement: string; status: "unproven" | "supported" | "weakened" | "confirmed" | "rejected";
   rivals: string[]; evidence_for: Source[]; evidence_against: Source[]; missing: { what: string; person: string | null; question: string }[];
-  first_seen: string; last_seen: string; verdict_note: string | null;
+  first_seen: string; last_seen: string; verdict_note: string | null; questions: Question[]; proposal: string | null;
 };
 type Note = { day: string; status: "none" | "running" | "ready" | "off"; headline: string | null; reason: string | null; items: Item[]; hypotheses: Hypothesis[]; generated_at: string | null; cost_usd: number; read: number; new: number };
 
@@ -37,6 +38,11 @@ const RECORD: Record<string, string> = {
 const STANDING: Record<Hypothesis["status"], [string, "neutral" | "ok" | "warn" | "brand" | "risk"]> = {
   unproven: ["Unproven", "neutral"], supported: ["Supported, not proven", "brand"], weakened: ["Weakened", "warn"], confirmed: ["Confirmed by you", "ok"], rejected: ["Rejected by you", "risk"],
 };
+
+const ASKED: Record<Question["state"], string> = {
+  waiting_for_bimad: "waiting for your approval", asked: "asked, no answer yet", answered: "answered", refused: "you refused this question", cancelled: "cancelled",
+};
+const PROPOSAL: Record<string, string> = { draft: "Its strategy proposal is in your queue.", approved: "It became an approved strategy.", rejected: "You rejected its strategy proposal." };
 
 const href = (s: Source) => (s.record === "task" ? `/tasks/${s.id}` : s.record === "hub_post" ? `/context#${s.id}` : null);
 
@@ -66,6 +72,16 @@ function HypothesisCard({ h, onChange }: { h: Hypothesis; onChange: (h: Hypothes
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
+  async function propose() {
+    setBusy(true); setError(null);
+    try {
+      setSent((await api.post<{ message: string }>(`/strategy/hypotheses/${h.id}/propose`)).message);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setBusy(false);
+  }
   const decided = h.status === "confirmed" || h.status === "rejected";
   async function decide(verdict: "confirmed" | "rejected" | "reopen") {
     setBusy(true); setError(null);
@@ -94,8 +110,22 @@ function HypothesisCard({ h, onChange }: { h: Hypothesis; onChange: (h: Hypothes
         <div>
           <p className="font-medium text-ink">What is still missing</p>
           <ul className="mt-1 list-disc pl-5 text-ink">
-            {h.missing.map((m) => <li key={m.what}>{m.what}{m.person ? <span className="text-muted"> (ask {m.person}: {m.question})</span> : null}</li>)}
+            {h.missing.map((m, n) => <li key={n}>{m.what}</li>)}
           </ul>
+        </div>
+      ) : null}
+      {h.questions.length ? (
+        <div>
+          <p className="font-medium text-ink">Questions to staff</p>
+          <ul className="mt-1 flex flex-col gap-1.5">
+            {h.questions.map((q, n) => (
+              <li key={n} className="text-ink">
+                {q.person}: {q.question} <span className="text-muted">({ASKED[q.state]})</span>
+                {q.answer ? <span className="mt-0.5 block border-l-2 border-line pl-2.5">{q.answer}</span> : null}
+              </li>
+            ))}
+          </ul>
+          {h.questions.some((q) => q.state === "waiting_for_bimad") ? <Link href="/queue" className="mt-1.5 inline-block font-medium text-brand hover:underline">Approve in the queue</Link> : null}
         </div>
       ) : null}
       <details>
@@ -108,6 +138,8 @@ function HypothesisCard({ h, onChange }: { h: Hypothesis; onChange: (h: Hypothes
         </div>
       </details>
       {h.verdict_note ? <p className="text-ink"><span className="font-medium">Your reason:</span> {h.verdict_note}</p> : null}
+      {h.proposal && PROPOSAL[h.proposal] ? <p className="text-ink">{PROPOSAL[h.proposal]}</p> : null}
+      {sent ? <p role="status" className="text-ink">{sent}</p> : null}
       <ErrorNote message={error} />
       {rejecting ? (
         <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void decide("rejected"); }}>
@@ -119,6 +151,9 @@ function HypothesisCard({ h, onChange }: { h: Hypothesis; onChange: (h: Hypothes
         </form>
       ) : (
         <div className="flex flex-wrap gap-2">
+          {h.status !== "rejected" && !sent && h.proposal !== "draft" && h.proposal !== "approved" ? (
+            <Button variant="ai" disabled={busy} onClick={propose}><Icon name="sparkle" size={16} />Make a strategy proposal</Button>
+          ) : null}
           {decided ? (
             <Button variant="plain" disabled={busy} onClick={() => decide("reopen")}>Open it again</Button>
           ) : (
