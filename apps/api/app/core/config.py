@@ -49,6 +49,14 @@ class Settings(BaseSettings):
     operaplex_joyv_username: str = "JoyV"
     operaplex_joyv_password: str | None = None
 
+    # Zoho Mail (connected from the Settings screen). Without the three secrets email is simply off.
+    zoho_client_id: str | None = None
+    zoho_client_secret: str | None = None
+    zoho_token_key: str | None = None  # encrypts the saved tokens
+    zoho_redirect_uri: str = "https://imperium-api-klx4.onrender.com/api/v1/email/zoho/callback"
+    email_from: str = "imperium@afroshineglobal.com"
+    web_base_url: str = "https://imperium-nu-six.vercel.app"
+
     @model_validator(mode="after")
     def _check_required(self) -> "Settings":
         # Issuer and key URL follow from the project URL unless set explicitly.

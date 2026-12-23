@@ -34,3 +34,10 @@ services:
         value: "true"
       - key: OPERAPLEX_JOYV_PASSWORD
         sync: false
+      # Zoho Mail. The two client values come from the Zoho API Console.
+      - key: ZOHO_CLIENT_ID
+        sync: false
+      - key: ZOHO_CLIENT_SECRET
+        sync: false
+      - key: ZOHO_TOKEN_KEY
+        generateValue: true

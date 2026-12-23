@@ -661,6 +661,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "anthropic" },
     { name = "asyncpg" },
+    { name = "cryptography" },
     { name = "email-validator" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -684,6 +685,7 @@ dev = [
 requires-dist = [
     { name = "anthropic", specifier = ">=0.80" },
     { name = "asyncpg", specifier = ">=0.30" },
+    { name = "cryptography", specifier = ">=43" },
     { name = "email-validator", specifier = ">=2.2" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.28" },
