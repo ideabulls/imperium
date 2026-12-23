@@ -76,6 +76,9 @@ EXPORT_TABLES = [
     "sales.research_runs",
     "sales.do_not_contact",
     "sales.crm_pushes",
+    # never ops.email_connection, which holds the Zoho tokens
+    "ops.email_messages",
+    "ops.email_attempts",
 ]
 
 

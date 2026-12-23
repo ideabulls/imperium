@@ -12,6 +12,7 @@ dependencies = [
   "asyncpg>=0.30",
   "httpx>=0.28",
   "pyjwt[crypto]>=2.10",
+  "cryptography>=43",
   "email-validator>=2.2",
   "structlog>=24.4",
   "anthropic>=0.80",
