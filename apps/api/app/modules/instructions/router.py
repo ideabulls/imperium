@@ -333,8 +333,8 @@ async def mine(user: SignedIn, day: date | None = None) -> MySheet:
 
 
 @router.post("/today/read", response_model=MySheet)
-async def confirm_read(user: SignedIn, request: Request) -> MySheet:
-    d = clock.now_wat().date()
+async def confirm_read(user: SignedIn, request: Request, day: date | None = None) -> MySheet:
+    d = day or clock.now_wat().date()
     async with db.transaction() as conn:
         sid = await conn.fetchval(
             """update work.instruction_sheets set read_at = coalesce(read_at, now())
@@ -343,6 +343,6 @@ async def confirm_read(user: SignedIn, request: Request) -> MySheet:
             d,
         )
         if sid is None:
-            raise ApiError(404, "not_found", "No instructions released for you today")
+            raise ApiError(404, "not_found", "No instructions released for you on that day")
         await write_audit(conn, user.actor(request), "instructions.read", "instructions", sid)
         return MySheet(day=d, sheet=await _sheet(conn, sid))

@@ -1,9 +1,10 @@
-"""Email settings, for Bimad only: connect Zoho, disconnect, and send a test
-email to Bimad. Nothing in this stage sends email by itself."""
+"""Email settings, for Bimad only: connect Zoho, disconnect, send a test or a
+sample to Bimad, switch automatic emails on and off, and send a failed one again."""
 
 import hashlib
 import secrets
 from datetime import datetime, timedelta
+from typing import Literal
 from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
@@ -17,7 +18,7 @@ from app.core.audit import Actor, write_audit
 from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.core.security import Founder
-from app.modules.email import service, zoho
+from app.modules.email import outbox, service, zoho
 from app.modules.email.zoho import REGIONS, ZohoError
 
 router = APIRouter(prefix="/email", tags=["email"])
@@ -28,7 +29,8 @@ TEST_WAIT_SECONDS = 60
 
 # A send that never finished (the service stopped half-way) may have gone out.
 _LIST = """select m.id, m.category, m.to_address, m.subject,
-                  case when m.status = 'sending' and m.created_at < now() - interval '5 minutes'
+                  case when m.status = 'sending'
+                        and m.next_attempt_at < now() - interval '5 minutes'
                        then 'unconfirmed' else m.status end as status,
                   m.last_error, m.created_at, m.sent_at,
                   (select count(*) from ops.email_attempts a where a.message_id = m.id)::int
@@ -53,6 +55,22 @@ class RegionOption(BaseModel):
     label: str
 
 
+class Switch(BaseModel):
+    key: str
+    is_on: bool
+    on_since: datetime | None
+    only_user_id: UUID | None
+
+
+class SwitchBody(BaseModel):
+    is_on: bool
+    only_user_id: UUID | None = None  # 'automatic' only: a trial with one person
+
+
+class TestBody(BaseModel):
+    sample: Literal["daily_instructions", "special_instructions"] | None = None
+
+
 class EmailStatus(BaseModel):
     state: str  # not_configured, not_connected, connected, reconnect
     missing: list[str]
@@ -63,6 +81,7 @@ class EmailStatus(BaseModel):
     test_goes_to: str
     regions: list[RegionOption]
     recent: list[EmailRow]
+    switches: list[Switch]
 
 
 class ConnectBody(BaseModel):
@@ -85,6 +104,7 @@ async def status(user: Founder) -> EmailStatus:
                       refresh_token_enc is not null as connected from ops.email_connection"""
         )
         rows = await conn.fetch(_LIST + " order by m.created_at desc limit 20")
+        switches = await conn.fetch("select * from ops.email_switches order by key")
     missing = service.missing_settings()
     if missing:
         state = "not_configured"
@@ -102,6 +122,7 @@ async def status(user: Founder) -> EmailStatus:
         test_goes_to=user.email,
         regions=[RegionOption(key=k, label=r.label) for k, r in REGIONS.items()],
         recent=[EmailRow(**dict(r)) for r in rows],
+        switches=[Switch(**outbox.as_dict(r)) for r in switches],
     )
 
 
@@ -243,11 +264,27 @@ async def disconnect(user: Founder, request: Request) -> DisconnectResult:
 
 
 @router.post("/test", response_model=EmailRow)
-async def send_test(user: Founder, request: Request) -> EmailRow:
+async def send_test(user: Founder, request: Request, body: TestBody | None = None) -> EmailRow:
     """One email to the address on Bimad's own account; no other can be given."""
     service.client()
     now = clock.now_wat()
     mid = uuid4()
+    if body and body.sample:
+        subject, html = outbox.sample(body.sample, user.full_name)
+    else:
+        subject = f"Imperium test email, {now:%d %b %Y %H:%M}"
+        html = service.render(
+            user.full_name,
+            [
+                "This is a test. Imperium can now send email from this address through Zoho Mail.",
+                f"You asked for it on {now:%A %d %B %Y at %H:%M} (West Africa Time). "
+                "It went only to you.",
+                "Please check that this email is in your inbox and not in spam, and that the "
+                "button opens Imperium.",
+            ],
+            "Open Imperium",
+            "/settings",
+        )
     async with db.transaction() as conn:
         # The lock makes a double click wait, and then see the first email.
         c = await conn.fetchrow("select refresh_token_enc from ops.email_connection for update")
@@ -268,23 +305,66 @@ async def send_test(user: Founder, request: Request) -> EmailRow:
             f"test:{mid}",
             user.id,
             user.email,
-            f"Imperium test email, {now:%d %b %Y %H:%M}",
-            service.render(
-                user.full_name,
-                [
-                    "This is a test. Imperium can now send email from this address through "
-                    "Zoho Mail.",
-                    f"You asked for it on {now:%A %d %B %Y at %H:%M} (West Africa Time). "
-                    "Automatic emails are still off, and no employee has received anything.",
-                    "Please check that this email is in your inbox and not in spam, and that the "
-                    "button opens Imperium.",
-                ],
-                "Open Imperium",
-                "/settings",
-            ),
+            subject,
+            html,
         )
         await write_audit(conn, user.actor(request), "email.test_requested", "email", mid)
     await service.deliver(mid, user.actor(request))
+    return await _row(mid)
+
+
+async def _row(message_id: UUID) -> EmailRow:
     async with db.connection() as conn:
-        r = await conn.fetchrow(_LIST + " where m.id = $1", mid)
+        r = await conn.fetchrow(_LIST + " where m.id = $1", message_id)
+    if r is None:
+        raise ApiError(404, "not_found", "No such email")
     return EmailRow(**dict(r))
+
+
+@router.post("/messages/{message_id}/resend", response_model=EmailRow)
+async def resend(message_id: UUID, user: Founder, request: Request) -> EmailRow:
+    await _row(message_id)
+    if not await outbox.ready():
+        raise ApiError(409, "not_connected", "Connect Zoho first")
+    await outbox.close_stuck()
+    if not await outbox.resend(message_id, user.actor(request)):
+        raise ApiError(409, "not_failed", "Only a failed or unconfirmed email can be sent again")
+    return await _row(message_id)
+
+
+@router.put("/switches/{key}", response_model=Switch)
+async def switch(key: str, body: SwitchBody, user: Founder, request: Request) -> Switch:
+    """Turning something on never emails what happened before that moment."""
+    only = body.only_user_id if key == outbox.AUTOMATIC else None
+    if body.is_on and not await outbox.ready():
+        raise ApiError(409, "not_connected", "Connect Zoho first")
+    async with db.transaction() as conn:
+        old = await conn.fetchrow("select * from ops.email_switches where key = $1 for update", key)
+        if old is None:
+            raise ApiError(404, "not_found", "No such switch")
+        if only and not await conn.fetchval(
+            "select 1 from core.users where id = $1 and status = 'active' and role <> 'founder'",
+            only,
+        ):
+            raise ApiError(422, "invalid_user", "Choose an active staff member")
+        new = await conn.fetchrow(
+            """update ops.email_switches
+                  set is_on = $2, only_user_id = $3, changed_by = $4, changed_at = now(),
+                      on_since = case when not $2 then null
+                                      when is_on and only_user_id is not distinct from $3
+                                      then on_since else now() end
+                where key = $1 returning *""",
+            key,
+            body.is_on,
+            only,
+            user.id,
+        )
+        await write_audit(
+            conn,
+            user.actor(request),
+            "email.switch_changed",
+            "email_switch",
+            before={"key": key, "on": old["is_on"], "only": str(old["only_user_id"] or "")},
+            after={"key": key, "on": new["is_on"], "only": str(new["only_user_id"] or "")},
+        )
+    return Switch(**outbox.as_dict(new))

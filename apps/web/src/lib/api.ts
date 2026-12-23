@@ -56,9 +56,23 @@ export function homeFor(me: Me) {
   return me.role === "founder" ? "/radar" : "/today";
 }
 
+// The page to return to after signing in, for example from a link in an email.
+// Only a page of this site is accepted, never another address.
+export function nextPage(): string | null {
+  const next = new URLSearchParams(window.location.search).get("next");
+  if (!next?.startsWith("/")) return null;
+  const url = new URL(next, window.location.origin);
+  return url.origin === window.location.origin ? url.pathname + url.search + url.hash : null;
+}
+
+export function withNext(path: string, next: string | null) {
+  return next ? `${path}${path.includes("?") ? "&" : "?"}next=${encodeURIComponent(next)}` : path;
+}
+
 export function routeAfter(s: SessionInfo) {
-  if (s.next_step === "change_password") return "/change-password";
-  if (s.next_step === "mfa_enroll") return "/two-factor";
-  if (s.next_step === "mfa_verify") return `/two-factor?factor=${encodeURIComponent(s.mfa_factor_id ?? "")}`;
-  return homeFor(s.user);
+  const next = nextPage();
+  if (s.next_step === "change_password") return withNext("/change-password", next);
+  if (s.next_step === "mfa_enroll") return withNext("/two-factor", next);
+  if (s.next_step === "mfa_verify") return withNext(`/two-factor?factor=${encodeURIComponent(s.mfa_factor_id ?? "")}`, next);
+  return next ?? homeFor(s.user);
 }

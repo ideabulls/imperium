@@ -31,6 +31,7 @@ CAPABILITIES: dict[str, int] = {
     "strategy.review": 1,  # weekly check of running strategies, for Bimad only
     "strategy.test": 1,  # six prepared cases, for Bimad only
     "strategy.note": 1,  # the daily Strategic Intelligence Note, for Bimad only
+    "email.special": 1,  # words a special instruction; waits for Bimad in the Queue
 }
 
 # Web search is billed per search on top of tokens (USD 10 per 1,000).
@@ -39,6 +40,7 @@ SEARCH_USD_MICROS = 10_000
 SUB_CAPS: dict[str, tuple[str, float]] = {
     "sales.": ("sales_intel_monthly_cap_usd", 35.0),
     "strategy.": ("strategy_monthly_cap_usd", 20.0),
+    "email.": ("email_monthly_cap_usd", 5.0),
     "ask.advice": ("advice_monthly_cap_usd", 25.0),
 }
 

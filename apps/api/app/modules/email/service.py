@@ -8,6 +8,7 @@ from datetime import timedelta
 from html import escape
 from uuid import UUID
 
+import asyncpg
 import structlog
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -19,6 +20,9 @@ from app.modules.email import zoho
 from app.modules.email.zoho import ZohoError
 
 log = structlog.get_logger()
+
+# Minutes to wait after the first, second, third and fourth failed attempt.
+RETRY_MINUTES = (2, 10, 30, 120)
 
 
 def missing_settings() -> list[str]:
@@ -81,7 +85,8 @@ async def deliver(message_id: UUID, actor: Actor) -> str:
     """One attempt to send an email that is marked 'sending'. Returns its new status."""
     async with db.transaction() as conn:
         m = await conn.fetchrow(
-            "select to_address, subject, body_html from ops.email_messages where id = $1",
+            """select category, to_address, subject, body_html
+                 from ops.email_messages where id = $1""",
             message_id,
         )
         attempt = await conn.fetchval(
@@ -110,11 +115,16 @@ async def deliver(message_id: UUID, actor: Actor) -> str:
     except ZohoError as e:
         problem = e
     except ApiError as e:  # disconnected in the meantime
-        problem = ZohoError("refused", e.message)
+        problem = ZohoError("disconnected", e.message)
     status = "sent" if problem is None else "failed"
     if problem and problem.kind == "unconfirmed":
         status = "unconfirmed"
-    result = "sent" if problem is None else problem.kind.replace("reconnect", "refused")
+    automatic = m["category"] != "test"  # Bimad is watching a test, so it is never retried
+    if automatic and problem and problem.kind in ("reconnect", "disconnected"):
+        status = "waiting"  # nothing was sent; it goes once Zoho is connected again
+    result = "sent" if problem is None else problem.kind
+    if result in ("reconnect", "disconnected"):
+        result = "refused"
     async with db.transaction() as conn:
         await conn.execute(
             """update ops.email_attempts
@@ -125,21 +135,41 @@ async def deliver(message_id: UUID, actor: Actor) -> str:
             problem.status if problem else None,
             problem.message if problem else None,
         )
+        wait = 0
+        if automatic and problem and problem.kind == "temporary":
+            tries = await conn.fetchval(
+                """select count(*) from ops.email_attempts a
+                     join ops.email_messages m on m.id = a.message_id
+                    where m.id = $1 and a.result = 'temporary' and a.started_at >= m.queued_at""",
+                message_id,
+            )
+            if tries <= len(RETRY_MINUTES):
+                status, wait = "waiting", RETRY_MINUTES[tries - 1]
         await conn.execute(
             """update ops.email_messages
                   set status = $2, zoho_message_id = $3, last_error = $4,
-                      sent_at = case when $2 = 'sent' then now() end
+                      sent_at = case when $2 = 'sent' then now() end,
+                      next_attempt_at = now() + make_interval(mins => $5)
                 where id = $1""",
             message_id,
             status,
             zoho_id,
             problem.message if problem else None,
+            wait,
         )
+        if automatic and status in ("failed", "unconfirmed"):
+            await tell_bimad(conn, message_id, status, m["subject"], m["to_address"])
         if problem and problem.kind == "reconnect":
-            await conn.execute(
-                "update ops.email_connection set needs_reconnect = true, last_error = $1",
+            first = await conn.fetchval(
+                """with old as (select needs_reconnect from ops.email_connection for update)
+                   update ops.email_connection set needs_reconnect = true, last_error = $1
+                     from old returning not old.needs_reconnect""",
                 problem.message,
             )
+            if automatic and first:
+                await _notify_founder(
+                    conn, None, "Email has stopped: connect Zoho again in Settings"
+                )
         elif problem is None:
             await conn.execute(
                 "update ops.email_connection set needs_reconnect = false, last_error = null"
@@ -156,14 +186,53 @@ async def deliver(message_id: UUID, actor: Actor) -> str:
     return status
 
 
-def render(name: str, paragraphs: list[str], button: str, path: str) -> str:
-    """The one layout every email uses. All text is escaped here."""
+async def _notify_founder(conn: asyncpg.Connection, message_id: UUID | None, title: str) -> None:
+    await conn.execute(
+        """insert into core.notifications (recipient_id, kind, record_type, record_id, title)
+           select id, 'email.problem', 'email', $1, $2 from core.users
+            where role = 'founder' and status = 'active' limit 1""",
+        message_id,
+        title,
+    )
+
+
+async def tell_bimad(
+    conn: asyncpg.Connection, message_id: UUID, status: str, subject: str, to: str
+) -> None:
+    what = "was not sent" if status == "failed" else "may not have been sent"
+    await _notify_founder(conn, message_id, f"An email {what} to {to}: {subject}"[:400])
+
+
+def _lines(text: str) -> str:
+    return escape(text).replace("\n", "<br>")
+
+
+def render(
+    name: str,
+    paragraphs: list[str],
+    button: str,
+    path: str,
+    items: list[tuple[str, str]] | None = None,
+    after: list[str] | None = None,
+) -> str:
+    """The one layout every email uses: greeting, paragraphs, labelled items,
+    closing paragraphs, one button. All text is escaped here."""
     url = escape(get_settings().web_base_url.rstrip("/") + path, quote=True)
-    body = "".join(f'<p style="margin:0 0 14px">{escape(p)}</p>' for p in paragraphs)
+
+    def ps(texts: list[str]) -> str:
+        return "".join(f'<p style="margin:0 0 14px">{_lines(p)}</p>' for p in texts)
+
+    listed = "".join(
+        '<div style="margin:0 0 12px;padding:10px 14px;border-left:3px solid #1f4fd8;'
+        'background:#f4f6fb"><div style="font-size:12px;font-weight:bold;color:#5b6478">'
+        f"{escape(label)}</div>{_lines(text)}</div>"
+        for label, text in items or []
+    )
     return (
         '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;'
         'color:#1b2333;max-width:560px">'
-        f'<p style="margin:0 0 14px">Hello {escape(name)},</p>{body}'
+        f'<p style="margin:0 0 14px">Hello {escape(name)},</p>{ps(paragraphs)}{listed}'
+        f"{ps(after or [])}"
         f'<p style="margin:22px 0"><a href="{url}" style="background:#1f4fd8;color:#ffffff;'
         "padding:11px 20px;border-radius:6px;text-decoration:none;font-weight:bold;"
         f'display:inline-block">{escape(button)}</a></p>'

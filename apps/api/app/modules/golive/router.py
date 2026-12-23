@@ -46,6 +46,7 @@ EXPORT_TABLES = [
     "work.task_events",
     "work.instruction_sheets",
     "work.instruction_items",
+    "work.special_instructions",
     "work.followups",
     "work.weekly_commitments",
     "work.briefs",
@@ -79,6 +80,7 @@ EXPORT_TABLES = [
     # never ops.email_connection, which holds the Zoho tokens
     "ops.email_messages",
     "ops.email_attempts",
+    "ops.email_switches",
 ]
 
 

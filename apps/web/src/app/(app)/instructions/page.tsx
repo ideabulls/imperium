@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
 import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { Icon } from "@/components/icons";
+import { SpecialComposer, MySpecial } from "@/components/special-instructions";
 import { Card, Empty, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmtDay, fmtTime } from "@/lib/tasks";
@@ -116,6 +117,7 @@ function ReleaseScreen() {
             </Button>
           </div>
         ) : null}
+        <SpecialComposer people={board.rows} />
       </div>
     </>
   );
@@ -124,12 +126,17 @@ function ReleaseScreen() {
 function MyInstructions() {
   const [sheet, setSheet] = useState<Sheet | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  // An email about an earlier day links to that day's sheet.
+  const [day, setDay] = useState<string | null>(null);
   useEffect(() => {
-    api.get<{ sheet: Sheet | null }>("/instructions/today").then((r) => setSheet(r.sheet)).catch((e: Error) => setError(e.message));
+    const d = new URLSearchParams(window.location.search).get("day");
+    const past = d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d !== new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" }) ? d : null;
+    setDay(past);
+    api.get<{ sheet: Sheet | null }>(`/instructions/today${past ? `?day=${past}` : ""}`).then((r) => setSheet(r.sheet)).catch((e: Error) => setError(e.message));
   }, []);
   async function confirm() {
     try {
-      setSheet((await api.post<{ sheet: Sheet }>("/instructions/today/read")).sheet);
+      setSheet((await api.post<{ sheet: Sheet }>(`/instructions/today/read${day ? `?day=${day}` : ""}`)).sheet);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -138,10 +145,11 @@ function MyInstructions() {
     <>
       <PageTitle sub="Released by 11:30 WAT after Bimad's review">Daily Instructions</PageTitle>
       <ErrorNote message={error} />
+      <MySpecial />
       {sheet === undefined ? null : !sheet ? (
-        <Card title="Today" icon="clipboard"><Empty>Not released yet. Carry on with your open tasks and weekly commitments.</Empty></Card>
+        <Card title={day ? fmtDay(day) : "Today"} icon="clipboard"><Empty>{day ? "No instructions for you on that day." : "Not released yet. Carry on with your open tasks and weekly commitments."}</Empty></Card>
       ) : (
-        <Card title={`Today · released ${fmtTime(sheet.released_at)}`} icon="clipboard" tone={sheet.read_at ? "ok" : "brand"}>
+        <Card title={`${day ? fmtDay(day) : "Today"} · released ${fmtTime(sheet.released_at)}`} icon="clipboard" tone={sheet.read_at ? "ok" : "brand"}>
           <ol className="mb-4 flex flex-col gap-2.5">
             {sheet.items.map((i, n) => (
               <li key={i.id} className="flex gap-3 rounded-xl border border-line/70 bg-raised/40 p-3 text-sm">

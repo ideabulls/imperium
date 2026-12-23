@@ -25,6 +25,7 @@ ABOUT = {
     "task.from_log": "suggested task",
     "strategy.propose": "strategy",
     "ask.answer": "answer to a question",
+    "email.special": "special instruction",
 }
 BRIEF = ["instruction.item", "followup.question", "task.from_log"]
 STRATEGY = ["strategy.propose"]

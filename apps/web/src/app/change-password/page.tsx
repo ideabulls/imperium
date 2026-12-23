@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AuthFrame, Button, ErrorNote, Field } from "@/components/form";
-import { api, homeFor, type Me } from "@/lib/api";
+import { api, homeFor, nextPage, type Me } from "@/lib/api";
 
 export default function ChangePassword() {
   const router = useRouter();
@@ -19,7 +19,7 @@ export default function ChangePassword() {
     try {
       await api.post("/auth/password", { current_password: f.get("current_password"), new_password: f.get("new_password") });
       const me = await api.get<Me>("/auth/me");
-      router.push(homeFor(me));
+      router.push(nextPage() ?? homeFor(me));
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
