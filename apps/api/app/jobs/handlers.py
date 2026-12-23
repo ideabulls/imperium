@@ -116,6 +116,47 @@ async def due_soon(payload: dict[str, Any]) -> str:
     return f"{n} reminders"
 
 
+async def _ideas(payload: dict[str, Any], kind: str, title: str) -> str:
+    """Everyone at work today who has not shared an idea since Monday. Runs only
+    while the weekly ideas email is switched on."""
+    from app.modules.email.outbox import is_on
+
+    d = _day(payload)
+    n = 0
+    async with db.transaction() as conn:
+        if not await is_on(conn, "weekly_ideas"):
+            return "switched off"
+        for u in await conn.fetch(
+            """select u.id from core.users u
+                where u.status = 'active' and u.role <> 'founder' and core.works_on(u.id, $1)
+                  and not exists (
+                    select 1 from knowledge.hub_posts p
+                     where p.author_id = u.id and p.kind = 'idea'
+                       and (p.created_at at time zone 'Africa/Lagos')::date >= $2)""",
+            d,
+            d - timedelta(days=d.weekday()),
+        ):
+            await conn.execute(
+                """insert into core.notifications (recipient_id, kind, record_type, title)
+                   values ($1, $2, 'ideas', $3)""",
+                u["id"],
+                kind,
+                title,
+            )
+            n += 1
+    return f"{n} asked"
+
+
+async def ideas_ask(payload: dict[str, Any]) -> str:
+    return await _ideas(payload, "ideas.ask", "Share 1 or 2 ideas to grow Afroshine this week")
+
+
+async def ideas_remind(payload: dict[str, Any]) -> str:
+    return await _ideas(
+        payload, "ideas.reminder", "Reminder: share an idea to grow Afroshine this week"
+    )
+
+
 async def email_exception(payload: dict[str, Any]) -> str:
     from app.modules.email.exceptions import job
 
@@ -436,6 +477,8 @@ HANDLERS: dict[str, Handler] = {
     "dailylog.archive_remind": archive_remind,
     "kpi.snapshot": kpi_snapshot,
     "reminders.due_soon": due_soon,
+    "ideas.ask": ideas_ask,
+    "ideas.remind": ideas_remind,
     "email.exception": email_exception,
     "reminders.midday": midday_reminders,
     "reminders.afternoon": afternoon_escalations,

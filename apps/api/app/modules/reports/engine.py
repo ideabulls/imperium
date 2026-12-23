@@ -22,11 +22,20 @@ SECTIONS: dict[str, str] = {
     "risks": "Risks and escalations",
     "decisions": "Decisions made",
     "patterns": "Patterns from Daily Logs",
+    "ideas": "Ideas from the team",
     "knowledge": "Knowledge captured and gaps",
     "next_week": "Suggested focus for next week",
 }
 SectionKey = Literal[
-    "wins", "people", "objectives", "risks", "decisions", "patterns", "knowledge", "next_week"
+    "wins",
+    "people",
+    "objectives",
+    "risks",
+    "decisions",
+    "patterns",
+    "ideas",
+    "knowledge",
+    "next_week",
 ]
 
 
@@ -62,7 +71,10 @@ The daily_logs facts are the staff's private Daily Logs for the week. In "patter
 recurring problems (the same client, vendor, office or kind of delay coming up more than once),
 risks you predict for next week from them, and suggested changes to how work is done. Then
 propose at most 2 tasks per person in task_proposals, only where the logs clearly call for one;
-each waits for Bimad's approval. Never quote one person's log in another person's task."""
+each waits for Bimad's approval. In "ideas" name each idea staff shared this week and its author,
+and say what it could bring and what is missing to judge it; leave the section out when there are
+none. An idea marked only_bimad is private: never use it in a task proposal. Never
+quote one person's log in another person's task."""
 
 
 def week_start_of(d: date) -> date:
@@ -136,6 +148,16 @@ async def collect(conn: asyncpg.Connection, start: date) -> dict[str, Any]:
         start,
         end,
     )
+    ideas = await conn.fetch(
+        """select u.full_name as person, p.title, left(p.body, 1500) as text,
+                  p.visibility = 'bimad' as only_bimad
+             from knowledge.hub_posts p join core.users u on u.id = p.author_id
+            where p.kind = 'idea' and p.status <> 'archived'
+              and p.created_at >= $1 and p.created_at < $2
+            order by p.created_at limit 30""",
+        start,
+        end,
+    )
     from app.modules.dailylog.engine import week_facts
 
     return {
@@ -162,6 +184,7 @@ async def collect(conn: asyncpg.Connection, start: date) -> dict[str, Any]:
         "knowledge_approved": [dict(k) for k in knowledge],
         "knowledge_waiting_approval": waiting,
         "hub_posts": posts,
+        "ideas": [dict(i) for i in ideas],
         "open_gaps": [g["question"] for g in gaps],
     }
 
@@ -225,6 +248,8 @@ def rules_sections(f: dict[str, Any]) -> list[dict[str, Any]]:
                     "person": dl["person"],
                 }
             )
+    for i in f["ideas"]:
+        s["ideas"].append({"text": i["title"], "person": i["person"]})
     for g in f["open_gaps"]:
         s["knowledge"].append({"text": f"Gap: {g}", "person": None})
     return [{"key": k, "title": SECTIONS[k], "items": v} for k, v in s.items() if v]
@@ -294,12 +319,12 @@ async def build_weekly(start: date) -> str:
         log.info("weekly.rules_only", reason=note)
     async with db.transaction() as conn:
         await _task_drafts(conn, start, tasks)
-        await conn.execute(
+        report_id = await conn.fetchval(
             """update work.weekly_reports set status = 'ready', mode = $2, headline = $3,
                       sections = $4, facts = $5, ai_note = $6,
                       cost_usd_micros = cost_usd_micros + $7, generated_at = now(),
                       reviewed_at = null
-                where week_start = $1""",
+                where week_start = $1 returning id""",
             start,
             mode,
             headline,
@@ -313,9 +338,11 @@ async def build_weekly(start: date) -> str:
         )
         if founder:
             await conn.execute(
-                """insert into core.notifications (recipient_id, kind, record_type, title)
-                   values ($1, 'report.weekly', 'weekly_report', $2)""",
+                """insert into core.notifications (recipient_id, kind, record_type, title,
+                       record_id, source_id)
+                   values ($1, 'report.weekly', 'weekly_report', $2, $3, $3)""",
                 founder,
                 "This week's Executive Report is ready for your Saturday review",
+                report_id,
             )
     return f"weekly report {start} ({mode})"

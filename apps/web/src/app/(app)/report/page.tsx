@@ -30,14 +30,19 @@ function Sections({ sections }: { sections: Section[] }) {
 }
 
 function ExecutiveReport() {
-  const [week, setWeek] = useState<string | null>(null);
+  const [week, setWeek] = useState<string | null | undefined>(undefined); // undefined until the address is read
   const [p, setP] = useState<Page | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showRules, setShowRules] = useState(false);
   const q = week ? `?week=${week}` : "";
+  useEffect(() => {
+    const w = new URLSearchParams(window.location.search).get("week"); // from an email
+    setWeek(w && /^\d{4}-\d{2}-\d{2}$/.test(w) ? w : null);
+  }, []);
   const load = useCallback(() => {
+    if (week === undefined) return;
     api.get<Page>(`/reports/weekly${q}`).then(setP).catch((e: Error) => setError(e.message));
-  }, [q]);
+  }, [q, week]);
   useEffect(load, [load]);
   useEffect(() => {
     if (p?.report?.status !== "running") return;

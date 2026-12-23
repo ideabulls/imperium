@@ -25,6 +25,7 @@ const KIND: Record<string, string> = {
 };
 const STRATEGIC = "strategic_input";
 const CORRECTION = "profile_update";
+const IDEA = "idea"; // the weekly ideas email opens the form set to this
 
 async function upload(postId: string, file: File): Promise<void> {
   const start = await api.post<{ file: PostFile; upload_url: string }>(`/hub/${postId}/files`, {
@@ -62,7 +63,7 @@ export default function ContextPage() {
     if (k === CORRECTION || k === STRATEGIC) {
       setStartKind(k);
       setKind(k);
-    }
+    } else if (k === IDEA) setStartKind(k);
   }, []);
 
   const load = useCallback(() => {
@@ -86,7 +87,7 @@ export default function ContextPage() {
         Company Context
       </PageTitle>
       <div className="flex flex-col gap-4">
-        {startKind === CORRECTION && !founder ? null : <Compose key={founder && startKind === STRATEGIC ? "strategic" : "compose"} onPosted={load} founder={founder} initialKind={founder && startKind === STRATEGIC ? startKind : undefined} />}
+        {startKind === CORRECTION && !founder ? null : <Compose key={startKind === IDEA ? IDEA : founder && startKind === STRATEGIC ? "strategic" : "compose"} onPosted={load} founder={founder} initialKind={startKind === IDEA || (founder && startKind === STRATEGIC) ? startKind ?? undefined : undefined} />}
         {startKind === CORRECTION && !founder ? <Compose key="correction" onPosted={load} initialKind={startKind} /> : null}
         <div className="flex flex-wrap gap-2">
           <input aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className={`${field} min-w-40 flex-1`} />
@@ -117,6 +118,7 @@ function Compose({ onPosted, founder, initialKind }: { onPosted: () => void; fou
   // Staff send profile corrections; only Bimad adds strategic input (always private).
   const kinds = Object.entries(KIND).filter(([v]) => (founder ? v !== CORRECTION : v !== STRATEGIC));
   const strategic = kind === STRATEGIC;
+  const idea = kind === IDEA;
   const [tags, setTags] = useState("");
   const [visibility, setVisibility] = useState<"everyone" | "bimad">("everyone");
   const [files, setFiles] = useState<File[]>([]);
@@ -145,17 +147,19 @@ function Compose({ onPosted, founder, initialKind }: { onPosted: () => void; fou
     setBody(""); setTitle(""); setTags(""); setFiles([]); setKind(initialKind ?? "context");
     setBusy(false);
     if (failed.length) setError(`Posted, but some files did not upload. ${failed.join(" ")}`);
-    else setDone(correction ? "Sent to Bimad for approval. You will be told when Bimad decides." : strategic ? "Saved. Imperium reads it in the next strategy review." : visibility === "bimad" ? "Shared with Bimad." : "Shared with everyone.");
+    else setDone(correction ? "Sent to Bimad for approval. You will be told when Bimad decides." : strategic ? "Saved. Imperium reads it in the next strategy review." : idea ? "Thank you, your idea is saved. You can share another one."
+      : visibility === "bimad" ? "Shared with Bimad." : "Shared with everyone.");
     if (founder) setOpen(false);
     onPosted();
   }
 
   return (
-    <Card title={correction ? "Correct my profile" : "Share context"}>
+    <Card title={correction ? "Correct my profile" : idea ? "Share an idea" : "Share context"}>
       <form className="flex flex-col gap-2" onSubmit={submit}>
         <textarea aria-label="What happened" value={body} onChange={(e) => setBody(e.target.value)} required minLength={3} maxLength={8000} rows={4}
           placeholder={correction
             ? "What is wrong or missing in your job profile: a responsibility you carry, a detail to fix, more about the work you actually do."
+            : idea ? "What to do, how it would bring growth, and the first step. One idea per post."
             : "What happened, what you heard or noticed, an idea, a concern. Anything the company should know."} className={field} />
         <div className="flex flex-wrap gap-2">
           <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)} className={field}>

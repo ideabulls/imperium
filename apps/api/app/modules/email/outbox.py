@@ -6,7 +6,7 @@ Nothing here writes text or calls Claude: the words are fixed templates, or
 what Bimad released or approved."""
 
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -33,6 +33,10 @@ CATEGORY = {
     "task.ack_reminder": "task_reminders",
     "task.due_soon": "task_reminders",
     "checkin.reminder": "missed_checkins",
+    "brief.ready": "chairman_brief",
+    "report.weekly": "weekly_report",
+    "ideas.ask": "weekly_ideas",
+    "ideas.reminder": "weekly_ideas",
     "escalation": "",
 }
 OWN_RULES = {
@@ -42,7 +46,12 @@ OWN_RULES = {
     "checkin_missed": "missed_checkins",
     "daily_log_missed": "missed_checkins",
 }
-PER_RECORD = ("daily_instructions", "special_instructions")  # never joined with others
+# For Bimad only: each is emailed once, however often it is prepared again, and at
+# any hour, because the weekly report is ready on Friday evening for Saturday.
+REPORTS = ("chairman_brief", "weekly_report")
+# Never joined with others.
+PER_RECORD = ("daily_instructions", "special_instructions", *REPORTS)
+FOR_BIMAD = ("escalations", *REPORTS)
 WORKING = ("assigned", "acknowledged", "in_progress", "blocked")
 OPENS, CLOSES = 8, 18  # people are emailed in working hours only (WAT)
 EXPIRE_DAYS = 5  # long enough for a weekend with public holidays
@@ -59,6 +68,14 @@ select n.id, n.kind, n.record_type, n.record_id, n.source_id, n.title, n.created
        t.id as task_id, t.number, t.title as task_title, t.state::text as state, t.owner_id,
        t.due_on, t.original_due_on, t.slip_count, t.definition_of_done,
        c.status::text as checkin_status, c.day as checkin_day,
+       b.day as brief_day, b.status as brief_status, w.week_start, w.reviewed_at as week_reviewed,
+       n.kind like 'ideas.%'
+         and n.created_at > now() - case when n.kind = 'ideas.reminder' then interval '1 day'
+                                         else interval '3 days' end
+         and not exists (select 1 from knowledge.hub_posts p
+                          where p.author_id = n.recipient_id and p.kind = 'idea'
+                            and p.created_at >= date_trunc('week', n.created_at, 'Africa/Lagos'))
+         as idea_wanted,
        exists (select 1 from ops.email_messages m
                  join core.notifications x on x.id = any(m.notification_ids)
                 where x.source_id = n.source_id and x.recipient_id = n.recipient_id
@@ -72,6 +89,8 @@ select n.id, n.kind, n.record_type, n.record_id, n.source_id, n.title, n.created
   left join core.users su on su.id = e.subject_user_id
   left join work.tasks t on n.record_type = 'task' and t.id = n.record_id
   left join work.checkins c on n.record_type = 'checkin' and c.id = n.record_id
+  left join work.briefs b on n.record_type = 'brief' and b.id = n.record_id
+  left join work.weekly_reports w on n.record_type = 'weekly_report' and w.id = n.record_id
 """
 
 
@@ -99,6 +118,16 @@ def still_true(e: asyncpg.Record, today: date) -> bool:
             "task_ack_late": e["state"] == "assigned",
             "task_blocked": e["state"] == "blocked",
         }.get(e["rule_key"], True) and e["owner_id"] in (None, e["recipient_id"])
+    if e["kind"] == "brief.ready":  # not once Bimad has read it
+        return bool(e["brief_day"] == today and e["brief_status"] != "reviewed")
+    if e["kind"] == "report.weekly":
+        return bool(
+            e["week_start"]
+            and e["week_reviewed"] is None
+            and today - e["week_start"] < timedelta(days=9)  # until the Tuesday after
+        )
+    if e["kind"].startswith("ideas."):
+        return bool(e["idea_wanted"])
     if e["kind"] == "checkin.reminder":
         return bool(e["checkin_status"] == "open" and e["checkin_day"] == today)
     if e["record_type"] == "task":
@@ -146,6 +175,38 @@ async def _daily(conn: asyncpg.Connection, name: str, record_id: UUID, added: bo
     )
 
 
+async def _report(conn: asyncpg.Connection, category: str, name: str, record_id: UUID) -> Mail:
+    """Filled from the finished report: nothing is written or judged here."""
+    waiting = await conn.fetchval("select count(*) from ai.drafts where status = 'draft'")
+    if category == "chairman_brief":
+        r = await conn.fetchrow(
+            "select day, headline, sections from work.briefs where id = $1", record_id
+        )
+        sections = r["sections"] or []
+        decisions = [
+            templates.line(i) for s in sections if s["key"] == "decisions" for i in s["items"]
+        ]
+        return templates.report(
+            category, name, r["day"], r["headline"], sections, decisions, waiting
+        )
+    r = await conn.fetchrow(
+        "select week_start, headline, sections from work.weekly_reports where id = $1", record_id
+    )
+    # Its own "decisions" are the ones already made; these still need Bimad.
+    proposed = await conn.fetch(
+        "select title from work.decisions where status = 'proposed' order by created_at"
+    )
+    return templates.report(
+        category,
+        name,
+        r["week_start"],
+        r["headline"],
+        r["sections"] or [],
+        [f"Confirm decision: {d['title']}" for d in proposed],
+        waiting,
+    )
+
+
 async def build(
     conn: asyncpg.Connection, category: str, events: list[asyncpg.Record]
 ) -> Mail | None:
@@ -169,6 +230,10 @@ async def build(
             return None
         path = f"/tasks/{s['task_id']}?answer=delay" if s["task_id"] else None
         return templates.special(name, s["subject"], s["text"], path)
+    if category in REPORTS:
+        return await _report(conn, category, name, first["record_id"])
+    if category == "weekly_ideas":
+        return templates.ideas(name, any(e["kind"] == "ideas.reminder" for e in events))
     # The newest word on each task or problem.
     by_record = {
         (e["source_id"] if category == "escalations" else None)
@@ -225,7 +290,8 @@ async def collect() -> int:
         rows = await conn.fetch(
             _EVENTS
             + """
-            where n.kind = any($1) and n.created_at >= $2 and n.record_id is not null
+            where n.kind = any($1) and n.created_at >= $2 
+              and (n.record_id is not null or n.kind like 'ideas.%')
               and n.created_at > now() - make_interval(days => $3 + 2)
               and u.status = 'active'
               and not exists (select 1 from ops.demo_records d
@@ -245,7 +311,9 @@ async def collect() -> int:
                 continue
             if e["created_at"] < sw[category]["on_since"]:
                 continue
-            if e["role"] == "founder" and category != "escalations":
+            if e["role"] == "founder" and category not in FOR_BIMAD:
+                continue
+            if category in REPORTS and e["told_before"]:
                 continue
             # The person hears once about a problem of their own, and again only at the top.
             own = e["kind"] == "escalation" and category != "escalations"
@@ -258,7 +326,7 @@ async def collect() -> int:
             expired = e["created_at"] < old
             groups[(category, e["recipient_id"], alone, exception, expired)].append(e)
         for (category, user_id, _, exception, expired), events in groups.items():
-            if not expired and not await _at_work(conn, user_id, now):
+            if not expired and category not in REPORTS and not await _at_work(conn, user_id, now):
                 continue
             mail = await build(conn, category, events)
             why = "Waited too long to be sent" if expired else None
@@ -329,7 +397,11 @@ async def _claim(seen: list[UUID], only: UUID | None = None) -> asyncpg.Record |
             why = "This kind of email is switched off"
         elif m["expired"]:
             why = "Waited too long to be sent"
-        elif only is None and not await _at_work(conn, m["recipient_id"], clock.now_wat()):
+        elif (
+            only is None
+            and m["category"] not in REPORTS
+            and not await _at_work(conn, m["recipient_id"], clock.now_wat())
+        ):
             return m
         mail = None if why else await build(conn, m["category"], await events_of(conn, m["id"]))
         if not why and mail is None:
@@ -450,6 +522,21 @@ def sample(kind: str, name: str) -> Mail:
         mail = templates.special(
             name, "Example subject", "This is an example.\n\nThe approved text appears here."
         )
+    elif kind in REPORTS:
+        mail = templates.report(
+            kind,
+            name,
+            today if kind == "chairman_brief" else today - timedelta(days=today.weekday()),
+            "This is an example. The headline of the report appears here.",
+            [
+                {"key": "risks", "title": "Risks", "items": [{"text": "A client may leave."}]},
+                {"key": "wins", "title": "Progress", "items": [{"text": "A quotation went out."}]},
+            ],
+            ["An example of something that needs your decision."],
+            2,
+        )
+    elif kind == "weekly_ideas":
+        mail = templates.ideas(name, False)
     else:
         label, text, path = {
             "new_tasks": (

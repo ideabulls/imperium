@@ -105,6 +105,9 @@ def test_everything_starts_off(api: TestClient, fake: FakeZoho, database: str) -
         "overdue_tasks": False,
         "escalations": False,
         "missed_checkins": False,
+        "chairman_brief": False,
+        "weekly_report": False,
+        "weekly_ideas": False,
     }
     add(api, f, queen, "Before")
     release(api, f)

@@ -1,5 +1,5 @@
 """The words of every automatic email. Staff hear from "your Digital CEO", which is
-Imperium (Bimad, 2026-12-23), never from Bimad by name. Fixed templates filled in from the
+Imperium (Bimad, 2026-12-23), never from Bimad. Fixed templates filled in from the
 record: no Claude call happens here, or anywhere on the way to Zoho."""
 
 from dataclasses import dataclass
@@ -171,3 +171,83 @@ def item(category: str, e: Any) -> Item:
             task, f"{due(e['due_on'])} If it will be late, say so now.", f"{path}?answer=delay"
         )
     return Item(task, f"Not acknowledged yet. {due(e['due_on'])}", path)
+
+
+FINDINGS = 5
+# The order in which the findings are taken from each report.
+ORDER = {
+    "chairman_brief": ("risks", "blocked", "overdue", "missed", "wins"),
+    "weekly_report": ("risks", "patterns", "objectives", "people", "wins"),
+}
+
+
+def line(i: dict[str, Any]) -> str:
+    """One item of a report, with its person as the report's own page shows it."""
+    person, text = i.get("person"), str(i["text"])
+    out = f"{person}: {text}" if person and not text.startswith(person) else text
+    return out if len(out) <= 300 else out[:299].rstrip() + "…"
+
+
+def report(
+    category: str,
+    name: str,
+    day: date,
+    headline: str | None,
+    sections: list[dict[str, Any]],
+    decisions: list[str],
+    waiting: int,
+) -> Mail:
+    """Headline, top five findings, required action and a link; the rest stays
+    in Imperium. `day` is the week's Monday for the weekly report."""
+    brief = category == "chairman_brief"
+    by_key = {s["key"]: s for s in sections}
+    found = [
+        Item(by_key[k]["title"], line(i))
+        for k in ORDER[category]
+        if k in by_key
+        for i in by_key[k]["items"]
+    ][:FINDINGS]
+    actions = [f"- {d}" for d in decisions[:FINDINGS]]
+    if len(decisions) > FINDINGS:
+        actions.append(f"- and {len(decisions) - FINDINGS} more in Imperium")
+    if waiting:
+        actions.append(f"- {waiting} draft{'s' if waiting != 1 else ''} to decide in the Queue")
+    what = "Chairman Brief" if brief else "Weekly Executive Report"
+    when = day_name(day) if brief else f"week of {day_name(day)}"
+    return Mail(
+        f"{what}, {when}",
+        service.render(
+            name,
+            [
+                f"Your Digital CEO has prepared your {what}, {when}.",
+                headline or "It was written from the records, without a headline.",
+            ],
+            "Read the full brief" if brief else "Read the full report",
+            f"/brief?day={day.isoformat()}" if brief else f"/report?week={day.isoformat()}",
+            items=[
+                *(found or [Item("Findings", "Nothing stands out.")]),
+                Item("Required from you", "\n".join(actions) or "Nothing needs your decision."),
+            ],
+        ),
+    )
+
+
+def ideas(name: str, reminder: bool) -> Mail:
+    ask = "one or two ideas to grow Afroshine this week"
+    return Mail(
+        f"{'Reminder: ' if reminder else ''}Your ideas to grow Afroshine this week",
+        service.render(
+            name,
+            [
+                f"Your Digital CEO is still waiting for {ask}."
+                if reminder
+                else f"Your Digital CEO asks you for {ask}.",
+                "A new client, a new service, a better way of working, a cost to cut: "
+                "small ideas are welcome too.",
+            ],
+            "Share an idea",
+            "/context?kind=idea",
+            items=[Item("For each idea, say", "What to do\nHow it brings growth\nThe first step")],
+            after=["Every idea counts: Imperium uses them in its weekly strategy review."],
+        ),
+    )

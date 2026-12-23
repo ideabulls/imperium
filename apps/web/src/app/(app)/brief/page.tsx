@@ -112,7 +112,9 @@ export default function BriefPage() {
   const [error, setError] = useState<string | null>(null);
   const [showRules, setShowRules] = useState(false);
   const load = useCallback(() => {
-    api.get<Page>("/brief").then(setP).catch((e: Error) => setError(e.message));
+    // The link in an email names its day, so an older email opens its own brief.
+    const day = new URLSearchParams(window.location.search).get("day");
+    api.get<Page>(day ? `/brief?day=${encodeURIComponent(day)}` : "/brief").then(setP).catch((e: Error) => setError(e.message));
   }, []);
   useEffect(load, [load]);
   useEffect(() => {
@@ -132,13 +134,17 @@ export default function BriefPage() {
 
   if (!p) return error ? <ErrorNote message={error} /> : <PageSkeleton />;
   const b = p.brief;
+  const today = p.day === new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" });
   const spentPct = p.month_cap_usd ? Math.min(100, (100 * p.month_spent_usd) / p.month_cap_usd) : 0;
   return (
     <>
       <PageTitle eyebrow={fmtDay(p.day)} sub="Prepared at 10:30 WAT from the check-ins and task records.">Chairman Brief</PageTitle>
       <div className="flex flex-col gap-5">
         <ErrorNote message={error} />
-        {!b ? (
+        {!today ? <p className="text-sm text-muted">This is an earlier brief. <a href="/brief" className="font-medium text-brand hover:underline">Open today&apos;s brief</a></p> : null}
+        {!b && !today ? (
+          <Card title="No brief" icon="crown"><Empty>No brief was prepared on this day.</Empty></Card>
+        ) : !b ? (
           <Card title="Not ready yet" icon="crown">
             <Empty>The brief is prepared at 10:30 WAT on working days. You can also prepare it now.</Empty>
             <Button variant="ai" className="mt-4" onClick={() => act("/brief/run")}>
@@ -227,7 +233,7 @@ export default function BriefPage() {
               </div>
             ) : null}
 
-            <div className="sticky bottom-[76px] z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-line/80 bg-surface/90 p-3 shadow-pop backdrop-blur-md md:bottom-4">
+            {today ? <div className="sticky bottom-[76px] z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-line/80 bg-surface/90 p-3 shadow-pop backdrop-blur-md md:bottom-4">
               {b.status === "ready" ? (
                 <Button onClick={() => act("/brief/reviewed")}>
                   <Icon name="check" size={16} strokeWidth={2.25} />
@@ -244,7 +250,7 @@ export default function BriefPage() {
                   Show the facts from the records (rules check)
                 </Button>
               ) : null}
-            </div>
+            </div> : null}
             <IntelligenceNote />
             {showRules ? <RulesDrawer sections={b.rules_sections} onClose={() => setShowRules(false)} /> : null}
           </>
