@@ -32,6 +32,7 @@ const STATE: Record<Status["state"], [BadgeTone, string]> = {
 };
 const SENT: Record<string, [BadgeTone, string]> = {
   waiting: ["neutral", "Waiting"],
+  held: ["neutral", "Claude is drafting"],
   sending: ["neutral", "Sending"],
   sent: ["ok", "Sent"],
   unconfirmed: ["warn", "Not confirmed"],
@@ -41,6 +42,11 @@ const SENT: Record<string, [BadgeTone, string]> = {
 const KINDS: [string, string, string][] = [
   ["daily_instructions", "Daily Instructions", "When you release a sheet, or add to a released one"],
   ["special_instructions", "Special instructions", "When you send one, or approve Claude's draft in the Queue"],
+  ["new_tasks", "New tasks", "When a task is assigned to someone"],
+  ["task_reminders", "Task reminders", "The working day before the due date, and when a task is not acknowledged or stays blocked"],
+  ["overdue_tasks", "Overdue tasks", "Once when a task passes its due date, with a link to explain the delay"],
+  ["escalations", "Escalations", "To the coordinator, and to you from level 2"],
+  ["missed_checkins", "Missed check-ins", "At 10:30 when a check-in is not in, and when check-ins or Daily Logs keep being missed"],
 ];
 // What Zoho's sign-in came back with.
 const RESULT: Record<string, string> = {
@@ -79,7 +85,7 @@ export function EmailSettings() {
     [],
   );
   useEffect(() => {
-    api.get<Person[]>("/users/directory").then((p) => setPeople(p.filter((x) => x.role !== "founder"))).catch(() => null);
+    api.get<Person[]>("/users/directory").then(setPeople).catch(() => null);
   }, []);
   useEffect(() => {
     void load();
@@ -173,7 +179,7 @@ export function EmailSettings() {
                     <span>Send to</span>
                     <select className="min-h-10 rounded-md border border-line px-2 py-1" disabled={busy} value={auto.only_user_id ?? ""} onChange={(e) => flip("automatic", auto.is_on, e.target.value || null)}>
                       <option value="">Everyone</option>
-                      {people.map((p) => <option key={p.id} value={p.id}>Only {p.full_name} (trial)</option>)}
+                      {people.map((p) => <option key={p.id} value={p.id}>Only {p.role === "founder" ? "me" : p.full_name} (trial)</option>)}
                     </select>
                   </label>
                   {KINDS.map(([key, name, hint]) => (
@@ -182,6 +188,7 @@ export function EmailSettings() {
                       {s.state === "connected" ? <Button variant="plain" disabled={busy} onClick={() => test(key)}>Send me a sample</Button> : null}
                     </div>
                   ))}
+                  <p className="text-xs text-muted">These use fixed wording, without Claude. When the same task is late again, or a problem reaches level 3, Claude drafts a message instead and it waits in your Queue (this needs Special instructions on).</p>
                   <p className="text-xs text-muted">Staff are emailed from 08:00 to 18:00 on their working days. Anything later waits for the next one.</p>
                 </div>
               ) : null}

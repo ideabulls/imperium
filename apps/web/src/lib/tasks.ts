@@ -42,11 +42,21 @@ export type TaskEvent = {
   from_state: string | null;
   to_state: string | null;
   note: string | null;
+  data: { reason?: string; progress?: string; revised_due_on?: string; assistance?: string | null; after?: Record<string, unknown> } | null;
   created_at: string;
 };
 
 // The last two are filled for Bimad only.
 export type TaskDetail = Task & { events: TaskEvent[]; from_recommendation: boolean; helped: "yes" | "no" | "too_early" | null };
+
+// The delay answer Bimad has not decided on yet. Mirrors open_proposal in the API.
+export function openProposal(t: TaskDetail): TaskEvent | null {
+  for (const e of [...t.events].reverse()) {
+    if (e.kind === "delay") return e;
+    if (["delay_declined", "due_changed", "reassigned"].includes(e.kind) || (e.data?.after && "due_on" in e.data.after)) return null;
+  }
+  return null;
+}
 
 export const STATE_LABEL: Record<string, string> = {
   suggested: "Suggested",
@@ -85,6 +95,8 @@ export const EVENT_LABEL: Record<string, string> = {
   approve: "approved it",
   cancel: "cancelled it",
   comment: "commented",
+  delay: "explained the delay",
+  delay_declined: "did not accept the new date",
 };
 
 export function fmtDay(d: string | null) {

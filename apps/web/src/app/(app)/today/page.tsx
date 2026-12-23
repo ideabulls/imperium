@@ -122,6 +122,7 @@ export default function TodayPage() {
   const [t, setT] = useState<Today | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [lateReason, setLateReason] = useState<string | null>(null); // null until asked
   const [justSubmitted, setJustSubmitted] = useState(false);
   const [log, setLog] = useState<MyToday | null>(null);
   const [answered, setAnswered] = useState<Set<string>>(new Set());
@@ -146,10 +147,16 @@ export default function TodayPage() {
   }, []);
 
   async function submit() {
+    const hhmm = new Date().toLocaleString("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit", hour12: false });
+    if (hhmm > "10:30" && !lateReason?.trim()) {
+      setLateReason(lateReason ?? "");
+      setTimeout(() => document.getElementById("late-reason")?.focus(), 0);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const x = await api.post<Today>("/checkins/today/submit");
+      const x = await api.post<Today>("/checkins/today/submit", { late_reason: lateReason?.trim() || null });
       setT(x);
       setJustSubmitted(true);
     } catch (e) {
@@ -251,6 +258,13 @@ export default function TodayPage() {
           <ul className="flex flex-col gap-3">
             {t.items.map((i, n) => <Question key={i.id} item={i} n={n + 1} disabled={t.status === "missed"} onSaved={onSaved} />)}
           </ul>
+          {t.status === "open" && lateReason !== null ? (
+            <div className="mt-3 rounded-2xl border border-warn/40 bg-warn/10 p-4">
+              <label htmlFor="late-reason" className="mb-2 block text-[15px] font-semibold text-ink">It is after 10:30. What held you up?</label>
+              <textarea id="late-reason" rows={2} maxLength={1000} value={lateReason} onChange={(e) => setLateReason(e.target.value)} className={`${inputClass} w-full text-sm`} />
+              <p className="mt-1 text-xs text-muted">Bimad sees your answer. Then press Submit.</p>
+            </div>
+          ) : null}
           {t.status === "open" ? (
             <div className="sticky bottom-[76px] z-20 mt-3 md:bottom-4">
               <Button className="h-12 w-full text-[15px] shadow-pop" onClick={submit} disabled={busy}>

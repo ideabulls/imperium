@@ -211,6 +211,12 @@ async def shared_context(conn: asyncpg.Connection, day: date) -> list[dict[str, 
     return out
 
 
+def _late(c: asyncpg.Record) -> str:
+    if not c["late"]:
+        return ""
+    return f" (late: {c['late_reason'][:300]})" if c["late_reason"] else " (late)"
+
+
 async def collect(conn: asyncpg.Connection, day: date) -> dict[str, Any]:
     people = await conn.fetch(
         """select u.id, u.full_name, core.works_on(u.id, $1) as working
@@ -229,7 +235,7 @@ async def collect(conn: asyncpg.Connection, day: date) -> dict[str, Any]:
             uid,
         )
         c = await conn.fetchrow(
-            """select id, status::text as status, late from work.checkins
+            """select id, status::text as status, late, late_reason from work.checkins
                 where user_id = $1 and day = $2""",
             uid,
             day,
@@ -283,7 +289,7 @@ async def collect(conn: asyncpg.Connection, day: date) -> dict[str, Any]:
                 "areas": [a["name"] for a in areas],
                 "working_today": p["working"],
                 "on_leave": leave,
-                "checkin": (c["status"] + (" (late)" if c["late"] else "")) if c else "none",
+                "checkin": c["status"] + _late(c) if c else "none",
                 "answers": answers,
                 "last_daily_log": daily_log,
                 "open_tasks": [

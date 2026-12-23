@@ -11,6 +11,7 @@ type Detail = {
   day: string;
   status: string;
   late: boolean;
+  late_reason: string | null;
   items: { id: string; hat_name: string | null; kind: string; prompt: string; answer: { value: unknown } | null }[];
   pulse: { moved: string | null; blocked: string | null } | null;
 };
@@ -26,6 +27,11 @@ export default function CheckinDetail() {
   return (
     <>
       <PageTitle sub={`${d.day} · ${d.status}${d.late ? " (late)" : ""}`}>{d.full_name}&apos;s check-in</PageTitle>
+      {d.late_reason ? (
+        <div className="mb-4">
+          <Card title="Why it was late"><p className="whitespace-pre-line text-sm">{d.late_reason}</p></Card>
+        </div>
+      ) : null}
       <Card title="Answers">
         <ul className="divide-y divide-line text-sm">
           {d.items.map((i) => (

@@ -56,7 +56,7 @@ function DraftCard({ d, onDone }: { d: Draft; onDone: () => void }) {
         <span className="font-medium text-ink">{d.title}</span>
       </p>
       {d.capability_key === "ask.answer" ? <p className="mb-1 text-sm text-muted">Question: {String(d.body.question ?? "")}</p> : null}
-      {d.capability_key === "email.special" ? (
+      {["email.special", "email.exception"].includes(d.capability_key) ? (
         <p className="mb-1 text-sm text-muted">
           To {(d.body.names as string[]).join(", ")} · Subject: <span className="text-ink">{String(d.body.subject)}</span>
         </p>

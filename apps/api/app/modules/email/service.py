@@ -4,6 +4,7 @@ without a trace."""
 
 import base64
 import hashlib
+from dataclasses import dataclass
 from datetime import timedelta
 from html import escape
 from uuid import UUID
@@ -203,6 +204,13 @@ async def tell_bimad(
     await _notify_founder(conn, message_id, f"An email {what} to {to}: {subject}"[:400])
 
 
+@dataclass(frozen=True)
+class Item:
+    label: str
+    text: str
+    path: str | None = None  # its own link, when an email lists several
+
+
 def _lines(text: str) -> str:
     return escape(text).replace("\n", "<br>")
 
@@ -212,12 +220,13 @@ def render(
     paragraphs: list[str],
     button: str,
     path: str,
-    items: list[tuple[str, str]] | None = None,
+    items: list[Item] | None = None,
     after: list[str] | None = None,
 ) -> str:
     """The one layout every email uses: greeting, paragraphs, labelled items,
     closing paragraphs, one button. All text is escaped here."""
-    url = escape(get_settings().web_base_url.rstrip("/") + path, quote=True)
+    base = get_settings().web_base_url.rstrip("/")
+    url = escape(base + path, quote=True)
 
     def ps(texts: list[str]) -> str:
         return "".join(f'<p style="margin:0 0 14px">{_lines(p)}</p>' for p in texts)
@@ -225,8 +234,15 @@ def render(
     listed = "".join(
         '<div style="margin:0 0 12px;padding:10px 14px;border-left:3px solid #1f4fd8;'
         'background:#f4f6fb"><div style="font-size:12px;font-weight:bold;color:#5b6478">'
-        f"{escape(label)}</div>{_lines(text)}</div>"
-        for label, text in items or []
+        f"{escape(i.label)}</div>{_lines(i.text)}"
+        + (
+            f'<div style="margin-top:6px"><a href="{escape(base + i.path, quote=True)}" '
+            'style="color:#1f4fd8;font-weight:bold">Open</a></div>'
+            if i.path
+            else ""
+        )
+        + "</div>"
+        for i in items or []
     )
     return (
         '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;'

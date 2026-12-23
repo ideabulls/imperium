@@ -31,6 +31,7 @@ CAPABILITIES: dict[str, int] = {
     "strategy.review": 1,  # weekly check of running strategies, for Bimad only
     "strategy.test": 1,  # six prepared cases, for Bimad only
     "strategy.note": 1,  # the daily Strategic Intelligence Note, for Bimad only
+    "email.exception": 1,  # words a message about a repeated problem; waits in the Queue
     "email.special": 1,  # words a special instruction; waits for Bimad in the Queue
 }
 

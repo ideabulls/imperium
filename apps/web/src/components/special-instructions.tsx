@@ -1,12 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { Icon } from "@/components/icons";
 import { Badge, Card } from "@/components/ui";
 import { api } from "@/lib/api";
 
-type Special = { id: string; user_id: string; full_name: string; subject: string; text: string; source: string; created_at: string; read_at: string | null };
+type Special = { id: string; user_id: string; full_name: string; subject: string; text: string; source: string; task_id: string | null; created_at: string; read_at: string | null };
 
 const when = (s: string) =>
   new Date(s).toLocaleString("en-GB", { timeZone: "Africa/Lagos", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -112,6 +113,7 @@ export function MySpecial() {
         <Card key={r.id} title={`Special instruction · ${r.subject}`} icon="clipboard" tone={r.read_at ? "ok" : "brand"}>
           <p className="mb-1 text-xs text-muted">From Bimad, {when(r.created_at)}</p>
           <p className="mb-4 whitespace-pre-line text-sm text-ink">{r.text}</p>
+          {r.task_id ? <p className="mb-3 text-sm"><Link className="font-medium text-brand hover:underline" href={`/tasks/${r.task_id}?answer=delay`}>Open the task and explain the delay</Link></p> : null}
           {r.read_at ? (
             <p className="flex items-center gap-2 text-sm font-medium text-ok"><Icon name="check" size={16} strokeWidth={2.5} />You confirmed reading on {when(r.read_at)}.</p>
           ) : (

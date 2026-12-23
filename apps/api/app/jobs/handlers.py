@@ -8,6 +8,7 @@ from typing import Any
 from app.core import db
 from app.core.audit import SYSTEM, write_audit
 from app.modules.checkins.engine import build_all
+from app.modules.checkins.why import ask_unanswered
 
 Handler = Callable[[dict[str, Any]], Awaitable[str]]
 
@@ -26,8 +27,9 @@ async def build_checkins(payload: dict[str, Any]) -> str:
     if not await _working(d):
         return "not a working day"
     async with db.transaction() as conn:
+        asked = await ask_unanswered(conn, d)
         n = await build_all(conn, d)
-    return f"{n} check-ins built"
+    return f"{n} check-ins built, {asked} questions added"
 
 
 async def checkin_deadline(payload: dict[str, Any]) -> str:
@@ -78,6 +80,46 @@ async def _notify_once(conn, to, kind, record_type, record_id, title) -> bool:  
         title,
     )
     return True
+
+
+async def due_soon(payload: dict[str, Any]) -> str:
+    """08:00: tasks with none of the owner's working days left before the due
+    date. Runs only while task reminder emails are switched on."""
+    from app.modules.email.outbox import is_on
+
+    d = _day(payload)
+    if not await _working(d):
+        return "not a working day"
+    n = 0
+    async with db.transaction() as conn:
+        if not await is_on(conn, "task_reminders"):
+            return "switched off"
+        for t in await conn.fetch(
+            """select t.id, t.owner_id, t.number, t.title, t.due_on from work.tasks t
+                 join core.users u on u.id = t.owner_id and u.status = 'active'
+                where t.due_on > $1 and t.due_on <= $1::date + 60
+                  and t.state in ('assigned', 'acknowledged', 'in_progress', 'blocked')
+                  and core.works_on(t.owner_id, $1)
+                  and not exists (
+                    select 1 from generate_series($1::date + 1, t.due_on - 1, interval '1 day') g
+                     where core.works_on(t.owner_id, g::date))""",
+            d,
+        ):
+            n += await _notify_once(
+                conn,
+                t["owner_id"],
+                "task.due_soon",
+                "task",
+                t["id"],
+                f"Task #{t['number']} is due {t['due_on']:%d %b}: {t['title']}",
+            )
+    return f"{n} reminders"
+
+
+async def email_exception(payload: dict[str, Any]) -> str:
+    from app.modules.email.exceptions import job
+
+    return await job(payload)
 
 
 async def midday_reminders(payload: dict[str, Any]) -> str:
@@ -393,6 +435,8 @@ HANDLERS: dict[str, Handler] = {
     "dailylog.remind": dailylog_remind,
     "dailylog.archive_remind": archive_remind,
     "kpi.snapshot": kpi_snapshot,
+    "reminders.due_soon": due_soon,
+    "email.exception": email_exception,
     "reminders.midday": midday_reminders,
     "reminders.afternoon": afternoon_escalations,
     "audit.verify": audit_verify,

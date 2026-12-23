@@ -55,12 +55,13 @@ class Special(BaseModel):
     subject: str
     text: str
     source: str
+    task_id: UUID | None
     created_at: datetime
     read_at: datetime | None
 
 
-_SELECT = """select s.id, s.user_id, u.full_name, s.subject, s.text, s.source, s.created_at,
-                    s.read_at
+_SELECT = """select s.id, s.user_id, u.full_name, s.subject, s.text, s.source, s.task_id,
+                    s.created_at, s.read_at
                from work.special_instructions s join core.users u on u.id = s.user_id"""
 
 
@@ -84,6 +85,7 @@ async def create(
     by: UUID,
     source: str = "founder",
     draft_id: UUID | None = None,
+    task_id: UUID | None = None,
 ) -> int:
     """Give each person the approved text. The notification is also what the
     email is made from, when special instruction emails are switched on."""
@@ -91,16 +93,24 @@ async def create(
     if not 1 <= len(subject) <= 120 or not 1 <= len(text) <= 4000:
         raise ApiError(422, "invalid", "The subject or the text is empty or too long")
     people = await _people(conn, user_ids)
+    if task_id and not await conn.fetchval(
+        """select 1 from work.tasks where id = $1 and owner_id = any($2)
+              and state in ('assigned', 'acknowledged', 'in_progress', 'blocked', 'pushed_back')""",
+        task_id,
+        user_ids,
+    ):
+        raise ApiError(409, "task_closed", "That task is finished or has moved. Reject this one.")
     for p in people:
         sid = await conn.fetchval(
             """insert into work.special_instructions (user_id, subject, text, source, draft_id,
-                   created_by) values ($1, $2, $3, $4, $5, $6) returning id""",
+                   created_by, task_id) values ($1, $2, $3, $4, $5, $6, $7) returning id""",
             p["id"],
             subject,
             text,
             source,
             draft_id,
             by,
+            task_id,
         )
         await conn.execute(
             """insert into core.notifications (recipient_id, kind, record_type, record_id, title)

@@ -100,6 +100,11 @@ def test_everything_starts_off(api: TestClient, fake: FakeZoho, database: str) -
         "automatic": False,
         "daily_instructions": False,
         "special_instructions": False,
+        "new_tasks": False,
+        "task_reminders": False,
+        "overdue_tasks": False,
+        "escalations": False,
+        "missed_checkins": False,
     }
     add(api, f, queen, "Before")
     release(api, f)

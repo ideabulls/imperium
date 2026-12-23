@@ -26,6 +26,7 @@ ABOUT = {
     "strategy.propose": "strategy",
     "ask.answer": "answer to a question",
     "email.special": "special instruction",
+    "email.exception": "message about a repeated problem",
 }
 BRIEF = ["instruction.item", "followup.question", "task.from_log"]
 STRATEGY = ["strategy.propose"]
