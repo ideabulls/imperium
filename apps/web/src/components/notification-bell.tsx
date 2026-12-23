@@ -17,6 +17,8 @@ function href(n: Item, founder: boolean) {
   if (n.record_type === "queue") return "/queue";
   if (n.record_type === "hub_post" && n.record_id) return `/context#${n.record_id}`;
   if (n.kind === "brief.ready") return "/brief";
+  if (n.record_type === "weekly_report") return "/report";
+  if (n.record_type === "ideas") return "/context?kind=idea";
   if (n.record_type === "learning_report") return "/report?tab=learning";
   if (n.record_type === "memory_test") return "/brain?tab=test";
   if (n.record_type === "escalation") return "/escalations";

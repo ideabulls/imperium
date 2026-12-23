@@ -540,12 +540,12 @@ async def run_analysis(day: date) -> str:
                 [i for i, _ in used],
             )
             made += 1
-        await conn.execute(
+        brief_id = await conn.fetchval(
             """update work.briefs set status = 'ready', mode = $2, headline = $3, sections = $4,
                       facts = $5, ai_note = $6, runs = runs + 1,
                       cost_usd_micros = cost_usd_micros + $7, generated_at = now(),
                       reviewed_at = null
-                where day = $1""",
+                where day = $1 returning id""",
             day,
             mode,
             headline,
@@ -559,11 +559,13 @@ async def run_analysis(day: date) -> str:
         )
         if founder:
             await conn.execute(
-                """insert into core.notifications (recipient_id, kind, record_type, title)
-                   values ($1, 'brief.ready', 'brief', $2)""",
+                """insert into core.notifications (recipient_id, kind, record_type, title,
+                       record_id, source_id)
+                   values ($1, 'brief.ready', 'brief', $2, $3, $3)""",
                 founder,
                 "Chairman Brief is ready"
                 + (f" with {made} proposal{'s' if made != 1 else ''} in the Queue" if made else "")
                 + ("" if mode == "ai" else " (rules only)"),
+                brief_id,
             )
     return f"{mode} brief, {made} proposals"

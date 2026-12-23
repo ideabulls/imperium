@@ -47,6 +47,9 @@ const KINDS: [string, string, string][] = [
   ["overdue_tasks", "Overdue tasks", "Once when a task passes its due date, with a link to explain the delay"],
   ["escalations", "Escalations", "To the coordinator, and to you from level 2"],
   ["missed_checkins", "Missed check-ins", "At 10:30 when a check-in is not in, and when check-ins or Daily Logs keep being missed"],
+  ["chairman_brief", "Chairman Brief", "To you, once, when the day's brief is ready after 10:30"],
+  ["weekly_report", "Weekly report", "To you, once, on Friday after 19:00"],
+  ["weekly_ideas", "Weekly ideas", "Asks staff for 1 or 2 ideas on Wednesday at 14:00, with one reminder on Friday"],
 ];
 // What Zoho's sign-in came back with.
 const RESULT: Record<string, string> = {

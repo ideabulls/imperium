@@ -2,9 +2,9 @@
 begin;
 do $$
 begin
-  if (select count(*) from ops.email_switches) <> 8
+  if (select count(*) from ops.email_switches) < 8
      or exists (select 1 from ops.email_switches where is_on) then
-    raise exception 'eight switches, all off';
+    raise exception 'the switches start off';
   end if;
   if not exists (select 1 from ops.schedules where key = 'due_soon' and active) then
     raise exception 'the due-soon check is not scheduled';

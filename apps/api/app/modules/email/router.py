@@ -77,6 +77,9 @@ class TestBody(BaseModel):
             "overdue_tasks",
             "escalations",
             "missed_checkins",
+            "chairman_brief",
+            "weekly_report",
+            "weekly_ideas",
         ]
         | None
     ) = None
