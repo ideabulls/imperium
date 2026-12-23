@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
+import { DelayAnswer, DelayForm } from "@/components/delay-form";
 import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { TaskForm } from "@/components/task-form";
 import { Card, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
-import { EVENT_LABEL, fmtDay, fmtTime, STATE_LABEL, STATE_TONE, type TaskDetail } from "@/lib/tasks";
+import { EVENT_LABEL, fmtDay, fmtTime, openProposal, STATE_LABEL, STATE_TONE, type TaskDetail } from "@/lib/tasks";
 
 type Person = { id: string; full_name: string };
 type Pending = { action: string; label: string; field: "note" | "proof"; prompt: string; danger?: boolean };
@@ -27,11 +28,16 @@ export default function TaskPage() {
   const [people, setPeople] = useState<Person[]>([]);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [delaying, setDelaying] = useState(false);
 
   const load = useCallback(() => {
     api.get<TaskDetail>(`/tasks/${id}`).then(setT).catch((e: Error) => setError(e.message));
   }, [id]);
   useEffect(load, [load]);
+  // The link in an overdue email opens the form at once.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("answer") === "delay") setDelaying(true);
+  }, []);
   useEffect(() => {
     api.get<Person[]>("/users/directory").then(setPeople).catch(() => null);
   }, []);
@@ -54,6 +60,9 @@ export default function TaskPage() {
     }
     setBusy(false);
   }
+
+  const canExplain = owner && !!t.due_on && ["assigned", "acknowledged", "in_progress", "blocked"].includes(s);
+  const proposal = ["assigned", "acknowledged", "in_progress", "blocked"].includes(s) && (owner || founder) ? openProposal(t) : null;
 
   const quick: { action: string; label: string }[] = [];
   const asks: Pending[] = [];
@@ -96,6 +105,8 @@ export default function TaskPage() {
         {t.initiative_id ? (
           <Link href={`/strategy?id=${t.initiative_id}`} className="text-sm text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">Part of strategy S-{t.initiative_number}</Link>
         ) : null}
+        {proposal ? <DelayAnswer task={t} event={proposal} founder={founder} onSaved={setT} /> : null}
+        {canExplain && delaying && !proposal ? <DelayForm task={t} onSaved={(x) => { setT(x); setDelaying(false); }} onClose={() => setDelaying(false)} /> : null}
         <Card title="Status">
           <p className="mb-3 flex flex-wrap items-center gap-2 text-sm">
             <span className={`rounded px-2 py-0.5 font-medium ${STATE_TONE[s] ?? "bg-brand/10 text-brand"}`}>{STATE_LABEL[s] ?? s}</span>
@@ -128,7 +139,7 @@ export default function TaskPage() {
               </div>
             </div>
           ) : null}
-          {quick.length || asks.length ? (
+          {quick.length || asks.length || canExplain ? (
             <div className="mt-4 flex flex-wrap gap-2">
               {quick.map((q) => <Button key={q.action} disabled={busy} onClick={() => run(q.action)}>{q.label}</Button>)}
               {asks.map((a) => (
@@ -136,6 +147,7 @@ export default function TaskPage() {
                   {a.label}
                 </Button>
               ))}
+              {canExplain && !delaying && !proposal ? <Button variant="plain" onClick={() => setDelaying(true)}>{t.overdue ? "Explain the delay" : "Ask for a new date"}</Button> : null}
               {founder && !["verified", "cancelled"].includes(s) ? (
                 <Button variant="plain" onClick={() => setEditing((x) => !x)}>{editing ? "Close edit" : "Edit"}</Button>
               ) : null}

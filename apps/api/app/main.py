@@ -46,6 +46,7 @@ from app.modules.sales.router import router as sales_router
 from app.modules.settings.router import router as settings_router
 from app.modules.strategy.note_router import router as note_router
 from app.modules.strategy.router import router as strategy_router
+from app.modules.tasks.delay import router as delay_router
 from app.modules.tasks.router import router as tasks_router
 from app.modules.users.router import router as users_router
 
@@ -108,6 +109,7 @@ def create_app(
         dailylog_files_router,
         dailylog_router,
         tasks_router,
+        delay_router,
         notifications_router,
         instructions_router,
         special_router,

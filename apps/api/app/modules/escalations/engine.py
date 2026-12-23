@@ -206,12 +206,14 @@ async def _notify(
         mine = r == c.subject
         title = (f"{LEVEL_NAME[level]}: " if not mine else "Reminder: ") + c.title
         await conn.execute(
-            """insert into core.notifications (recipient_id, kind, record_type, record_id, title)
-               values ($1, 'escalation', $2, $3, $4)""",
+            """insert into core.notifications (recipient_id, kind, record_type, record_id, title,
+                   source_id)
+               values ($1, 'escalation', $2, $3, $4, $5)""",
             r,
             c.record_type or "escalation",
             c.record_id or esc_id,
             title,
+            esc_id,
         )
 
 

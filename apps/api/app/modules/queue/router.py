@@ -82,7 +82,7 @@ async def _apply(
             source="ai",
             draft_id=d["id"],
         )
-    elif cap == "email.special":
+    elif cap in ("email.special", "email.exception"):
         from app.modules.instructions.special import create
 
         await create(
@@ -93,6 +93,7 @@ async def _apply(
             by,
             source="ai",
             draft_id=d["id"],
+            task_id=UUID(tid) if (tid := body.get("task_id")) else None,
         )
     elif cap == "ask.answer":
         from app.modules.brain.ask import apply_answer

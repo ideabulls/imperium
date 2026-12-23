@@ -48,6 +48,11 @@ class AnswerBody(BaseModel):
     answer: str | float | bool | None = Field(default=None)
 
 
+class SubmitBody(BaseModel):
+    # Asked for after 10:30.
+    late_reason: str | None = Field(default=None, max_length=1000)
+
+
 class PulseBody(BaseModel):
     moved: str | None = Field(default=None, max_length=2000)
     blocked: str | None = Field(default=None, max_length=2000)
@@ -159,7 +164,7 @@ async def answer(item_id: UUID, body: AnswerBody, user: SignedIn) -> Item:
 
 
 @router.post("/today/submit", response_model=Today)
-async def submit(user: SignedIn, request: Request) -> Today:
+async def submit(user: SignedIn, request: Request, body: SubmitBody | None = None) -> Today:
     now = clock.now_wat()
     async with db.transaction() as conn:
         c = await conn.fetchrow(
@@ -174,11 +179,14 @@ async def submit(user: SignedIn, request: Request) -> Today:
         if c["status"] != "open":
             raise ApiError(409, "closed", "Today's check-in is closed")
         late = now.time() > DEADLINE
+        why = ((body.late_reason if body else None) or "").strip() or None
         await conn.execute(
-            """update work.checkins set status = 'submitted', submitted_at = now(), late = $2
+            """update work.checkins set status = 'submitted', submitted_at = now(), late = $2,
+                      late_reason = $3
                 where id = $1""",
             c["id"],
             late,
+            why if late else None,
         )
         await write_audit(
             conn, user.actor(request), "checkin.submitted", "checkin", c["id"], after={"late": late}
@@ -223,6 +231,7 @@ class CheckinDetail(BaseModel):
     day: date
     status: str
     late: bool
+    late_reason: str | None
     submitted_at: datetime | None
     items: list[Item]
     pulse: Pulse | None
@@ -253,8 +262,8 @@ async def overview(_: Founder, day: date | None = None) -> list[OverviewRow]:
 async def detail(checkin_id: UUID, _: Founder) -> CheckinDetail:
     async with db.connection() as conn:
         c = await conn.fetchrow(
-            """select c.id, u.full_name, c.day, c.status::text as status, c.late, c.submitted_at,
-                      c.user_id
+            """select c.id, u.full_name, c.day, c.status::text as status, c.late, c.late_reason,
+                      c.submitted_at, c.user_id
                  from work.checkins c join core.users u on u.id = c.user_id where c.id = $1""",
             checkin_id,
         )
@@ -272,6 +281,7 @@ async def detail(checkin_id: UUID, _: Founder) -> CheckinDetail:
         day=c["day"],
         status=c["status"],
         late=c["late"],
+        late_reason=c["late_reason"],
         submitted_at=c["submitted_at"],
         items=[Item(**dict(i)) for i in items],
         pulse=Pulse(**dict(p)) if p else None,

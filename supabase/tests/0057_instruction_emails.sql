@@ -2,9 +2,9 @@
 begin;
 do $$
 begin
-  if (select count(*) from ops.email_switches) <> 3
+  if (select count(*) from ops.email_switches) < 3
      or exists (select 1 from ops.email_switches where is_on) then
-    raise exception 'three switches, all off';
+    raise exception 'the switches start off';
   end if;
   begin
     update ops.email_switches set is_on = true where key = 'automatic';

@@ -68,7 +68,18 @@ class SwitchBody(BaseModel):
 
 
 class TestBody(BaseModel):
-    sample: Literal["daily_instructions", "special_instructions"] | None = None
+    sample: (
+        Literal[
+            "daily_instructions",
+            "special_instructions",
+            "new_tasks",
+            "task_reminders",
+            "overdue_tasks",
+            "escalations",
+            "missed_checkins",
+        ]
+        | None
+    ) = None
 
 
 class EmailStatus(BaseModel):
@@ -270,7 +281,8 @@ async def send_test(user: Founder, request: Request, body: TestBody | None = Non
     now = clock.now_wat()
     mid = uuid4()
     if body and body.sample:
-        subject, html = outbox.sample(body.sample, user.full_name)
+        mail = outbox.sample(body.sample, user.full_name)
+        subject, html = mail.subject, mail.html
     else:
         subject = f"Imperium test email, {now:%d %b %Y %H:%M}"
         html = service.render(
@@ -343,10 +355,10 @@ async def switch(key: str, body: SwitchBody, user: Founder, request: Request) ->
         if old is None:
             raise ApiError(404, "not_found", "No such switch")
         if only and not await conn.fetchval(
-            "select 1 from core.users where id = $1 and status = 'active' and role <> 'founder'",
+            "select 1 from core.users where id = $1 and status = 'active'",
             only,
         ):
-            raise ApiError(422, "invalid_user", "Choose an active staff member")
+            raise ApiError(422, "invalid_user", "Choose an active person")
         new = await conn.fetchrow(
             """update ops.email_switches
                   set is_on = $2, only_user_id = $3, changed_by = $4, changed_at = now(),
