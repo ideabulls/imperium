@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.core import db
 from app.jobs import handlers
+from app.modules.email import outbox
 from app.modules.escalations.engine import evaluate
 from tests.test_auth_users import h
 from tests.test_dailylog import sql
@@ -328,4 +329,8 @@ def test_trial_with_bimad_and_samples(api: TestClient, fake: FakeZoho, database:
                 "update ops.email_messages set created_at = now() - interval '2 minutes'"
             ),
         )
+    for kind in ("daily_instructions", "special_instructions"):
+        assert outbox.sample(kind, "Queen").html.count("Your Digital CEO has") == 1
+    # Staff hear from the Digital CEO, never from Bimad by name.
+    assert not any("Bimad" in outbox.sample(k, "Queen").html for k in outbox.CATEGORY.values() if k)
     assert {m["toAddress"] for m in fake.sent} == {status(api, f)["test_goes_to"]}
