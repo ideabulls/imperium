@@ -1,4 +1,5 @@
-"""The words of every automatic email. Fixed templates filled in from the
+"""The words of every automatic email. Staff hear from "your Digital CEO", which is
+Imperium (Bimad, 2026-12-23), never from Bimad by name. Fixed templates filled in from the
 record: no Claude call happens here, or anywhere on the way to Zoho."""
 
 from dataclasses import dataclass
@@ -24,9 +25,10 @@ def day_name(d: date) -> str:
 def daily(name: str, day: date, items: list[Item], added: bool) -> Mail:
     """`items` are exactly what Bimad released."""
     first = (
-        f"Bimad has added to your Daily Instructions for {day_name(day)}. This is the full list."
+        f"Your Digital CEO has added to your Daily Instructions for {day_name(day)}. "
+        "This is the full list."
         if added
-        else f"Bimad has released your Daily Instructions for {day_name(day)}."
+        else f"Your Digital CEO has released your Daily Instructions for {day_name(day)}."
     )
     return Mail(
         f"{'Added to your' if added else 'Your'} Daily Instructions, {day_name(day)}",
@@ -46,7 +48,7 @@ def special(name: str, subject: str, text: str, answer_path: str | None = None) 
         f"Special instruction: {subject}",
         service.render(
             name,
-            ["Bimad has sent you this instruction:"],
+            ["Your Digital CEO has sent you this instruction:"],
             "Answer in Imperium" if answer_path else "Read and confirm",
             answer_path or "/instructions",
             items=[Item(subject, text)],
@@ -73,7 +75,8 @@ SHAPES = {
     "new_tasks": Shape(
         "New task: {}",
         "{} new tasks for you",
-        "Bimad has given you this. Please acknowledge it, or push back if something is wrong.",
+        "Your Digital CEO has given you this. Please acknowledge it, or push back if something "
+        "is wrong.",
         "Open the task",
         "/tasks",
     ),
@@ -87,7 +90,7 @@ SHAPES = {
     "overdue_tasks": Shape(
         "Overdue: {}",
         "{} of your tasks are overdue",
-        "This is past its due date and not finished. Please tell Bimad the reason, where it "
+        "This is past its due date and not finished. Please give the reason, where it "
         "stands, a new date and any help you need. If it is finished, mark it done.",
         "Explain the delay",
         "/tasks",
@@ -165,6 +168,6 @@ def item(category: str, e: Any) -> Item:
         )
     if e["kind"] == "task.due_soon":
         return Item(
-            task, f"{due(e['due_on'])} If it will be late, tell Bimad now.", f"{path}?answer=delay"
+            task, f"{due(e['due_on'])} If it will be late, say so now.", f"{path}?answer=delay"
         )
     return Item(task, f"Not acknowledged yet. {due(e['due_on'])}", path)

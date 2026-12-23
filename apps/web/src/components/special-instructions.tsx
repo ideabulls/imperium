@@ -111,7 +111,7 @@ export function MySpecial() {
       <ErrorNote message={error} />
       {sorted.map((r) => (
         <Card key={r.id} title={`Special instruction · ${r.subject}`} icon="clipboard" tone={r.read_at ? "ok" : "brand"}>
-          <p className="mb-1 text-xs text-muted">From Bimad, {when(r.created_at)}</p>
+          <p className="mb-1 text-xs text-muted">From your Digital CEO, {when(r.created_at)}</p>
           <p className="mb-4 whitespace-pre-line text-sm text-ink">{r.text}</p>
           {r.task_id ? <p className="mb-3 text-sm"><Link className="font-medium text-brand hover:underline" href={`/tasks/${r.task_id}?answer=delay`}>Open the task and explain the delay</Link></p> : null}
           {r.read_at ? (

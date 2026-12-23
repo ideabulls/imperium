@@ -442,7 +442,7 @@ def sample(kind: str, name: str) -> Mail:
             [
                 Item("Focus", "This is an example. Your main focus for the day appears here."),
                 Item("Task", "A task to move forward today."),
-                Item("Question", "Something Bimad would like you to answer."),
+                Item("Question", "Something for you to answer."),
             ],
             False,
         )
