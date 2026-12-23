@@ -47,6 +47,7 @@ class ZohoError(Exception):
     unconfirmed  the email was handed over but Zoho never answered; it may have gone
     refused      Zoho will not accept this request as it is
     reconnect    the saved permission no longer works
+    disconnected Zoho is not connected at all
     """
 
     def __init__(self, kind: str, message: str, status: int | None = None) -> None:

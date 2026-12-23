@@ -20,7 +20,8 @@ function href(n: Item, founder: boolean) {
   if (n.record_type === "learning_report") return "/report?tab=learning";
   if (n.record_type === "memory_test") return "/brain?tab=test";
   if (n.record_type === "escalation") return "/escalations";
-  if (n.record_type === "instructions") return "/instructions";
+  if (n.record_type === "instructions" || n.record_type === "special_instruction") return "/instructions";
+  if (n.record_type === "email") return "/settings#email";
   if (n.record_type === "followup") return "/queue?tab=followups";
   if (n.record_type === "checkin") return founder && n.record_id ? `/checkins/${n.record_id}` : "/today";
   return "#";

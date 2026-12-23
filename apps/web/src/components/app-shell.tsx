@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, ApiError, type Me } from "@/lib/api";
+import { withNext, api, ApiError, type Me } from "@/lib/api";
 import { groupsFor, navFor, PHONE_LABEL, PHONE_TABS, type NavItem } from "@/lib/nav";
 import { envLabel, isProduction } from "./env-banner";
 import { Icon, ImperiumMark } from "./icons";
@@ -98,6 +98,8 @@ function CountBadge({ b, compact, ring = "ring-navy" }: { b?: Badge; compact?: b
   return null;
 }
 
+const here = () => window.location.pathname + window.location.search + window.location.hash;
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
@@ -112,11 +114,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     api
       .get<Me>("/auth/me")
       .then((m) => {
-        if (m.must_change_password) router.replace("/change-password");
+        if (m.must_change_password) router.replace(withNext("/change-password", here()));
         else setMe(m);
       })
       .catch((e: unknown) => {
-        if (e instanceof ApiError && (e.status === 401 || e.code === "account_inactive")) router.replace("/sign-in");
+        if (e instanceof ApiError && (e.status === 401 || e.code === "account_inactive")) router.replace(withNext("/sign-in", here()));
       });
     api
       .get<{ starts_on: string; ends_on: string; note: string | null }[]>("/availability/founder-leave")

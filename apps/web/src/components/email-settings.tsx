@@ -9,6 +9,8 @@ type Email = {
   id: string; category: string; to_address: string; subject: string; status: string;
   last_error: string | null; created_at: string; sent_at: string | null; attempts: number;
 };
+type Switch = { key: string; is_on: boolean; on_since: string | null; only_user_id: string | null };
+type Person = { id: string; full_name: string; role: string };
 type Status = {
   state: "not_configured" | "not_connected" | "connected" | "reconnect";
   missing: string[];
@@ -19,6 +21,7 @@ type Status = {
   test_goes_to: string;
   regions: { key: string; label: string }[];
   recent: Email[];
+  switches: Switch[];
 };
 
 const STATE: Record<Status["state"], [BadgeTone, string]> = {
@@ -35,6 +38,10 @@ const SENT: Record<string, [BadgeTone, string]> = {
   failed: ["risk", "Failed"],
   skipped: ["neutral", "Skipped"],
 };
+const KINDS: [string, string, string][] = [
+  ["daily_instructions", "Daily Instructions", "When you release a sheet, or add to a released one"],
+  ["special_instructions", "Special instructions", "When you send one, or approve Claude's draft in the Queue"],
+];
 // What Zoho's sign-in came back with.
 const RESULT: Record<string, string> = {
   expired: "That Zoho sign-in was too old or already used. Press Connect Zoho again.",
@@ -47,17 +54,33 @@ const RESULT: Record<string, string> = {
 const when = (s: string) =>
   new Date(s).toLocaleString("en-GB", { timeZone: "Africa/Lagos", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
+function Toggle({ label, hint, on, disabled, onChange }: { label: string; hint: string; on: boolean; disabled: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex w-full min-w-0 cursor-pointer items-start gap-3 sm:w-auto">
+      <input type="checkbox" role="switch" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-brand" />
+      <span>
+        <span className="block font-medium text-ink">{label}: {on ? "on" : "off"}</span>
+        <span className="block text-xs text-muted">{hint}</span>
+      </span>
+    </label>
+  );
+}
+
 export function EmailSettings() {
   const [s, setS] = useState<Status | null>(null);
   const [region, setRegion] = useState("us");
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [people, setPeople] = useState<Person[]>([]);
 
   const load = useCallback(
     () => api.get<Status>("/email/status").then(setS).catch((e: Error) => setError(e.message)),
     [],
   );
+  useEffect(() => {
+    api.get<Person[]>("/users/directory").then((p) => setPeople(p.filter((x) => x.role !== "founder"))).catch(() => null);
+  }, []);
   useEffect(() => {
     void load();
     const result = new URLSearchParams(window.location.search).get("email");
@@ -85,12 +108,22 @@ export function EmailSettings() {
       const { url } = await api.post<{ url: string }>("/email/connect", { region });
       window.location.assign(url);
     });
-  const test = () =>
+  const test = (sample: string | null = null) =>
     run(async () => {
-      const m = await api.post<Email>("/email/test");
+      const m = await api.post<Email>("/email/test", { sample });
       if (m.status === "sent") setNote(`Zoho accepted the test email to ${m.to_address}. Check your inbox and your spam folder.`);
       else if (m.status === "unconfirmed") setError("Zoho did not confirm the test email. Check your inbox before you send another.");
       else setError(`The test email was not sent. ${m.last_error ?? ""}`);
+    });
+  const flip = (key: string, is_on: boolean, only_user_id: string | null = null) =>
+    run(async () => {
+      await api.put(`/email/switches/${key}`, { is_on, only_user_id });
+    });
+  const resend = (m: Email) =>
+    run(async () => {
+      const r = await api.post<Email>(`/email/messages/${m.id}/resend`);
+      if (r.status === "sent") setNote(`Sent to ${r.to_address}.`);
+      else setError(`Not sent. ${r.last_error ?? ""}`);
     });
   const disconnect = () =>
     run(async () => {
@@ -99,6 +132,7 @@ export function EmailSettings() {
     });
 
   const [tone, label] = s ? STATE[s.state] : (["neutral", "Loading"] as [BadgeTone, string]);
+  const auto = s?.switches.find((x) => x.key === "automatic");
   const linked = s?.state === "connected" || s?.state === "reconnect";
   return (
     <div id="email" className="scroll-mt-20">
@@ -110,7 +144,7 @@ export function EmailSettings() {
             <>
               <p className="text-muted">
                 Imperium sends from <span className="font-medium text-ink">{s.mailbox}</span>
-                {s.region ? <> through Zoho, {s.region}</> : null}. Automatic emails are off; only a test email to you can be sent.
+                {s.region ? <> through Zoho, {s.region}</> : null}. {auto?.is_on ? "Automatic emails are on." : "Automatic emails are off, so staff receive nothing."}
               </p>
               {s.last_error && s.state !== "connected" ? <p className="text-risk">{s.last_error}</p> : null}
               {s.state === "not_configured" ? <p>Add these in Render first: {s.missing.join(", ")}.</p> : null}
@@ -127,9 +161,28 @@ export function EmailSettings() {
               ) : null}
               {linked ? (
                 <div className="flex flex-wrap items-center gap-3">
-                  {s.state === "connected" ? <Button disabled={busy} onClick={test}>{busy ? "Working…" : "Send test email"}</Button> : null}
+                  {s.state === "connected" ? <Button disabled={busy} onClick={() => test()}>{busy ? "Working…" : "Send test email"}</Button> : null}
                   <Button disabled={busy} variant="danger" onClick={disconnect}>Disconnect</Button>
                   <span className="text-xs text-muted">The test goes to {s.test_goes_to}.</span>
+                </div>
+              ) : null}
+              {linked && auto ? (
+                <div className="flex flex-col gap-3 border-t border-line pt-3">
+                  <Toggle label="Automatic emails" hint="The main switch, planned for after 15 January 2027. Nothing from before you turn it on is emailed." on={auto.is_on} disabled={busy} onChange={(v) => flip("automatic", v, auto.only_user_id)} />
+                  <label className="flex flex-wrap items-center gap-2">
+                    <span>Send to</span>
+                    <select className="min-h-10 rounded-md border border-line px-2 py-1" disabled={busy} value={auto.only_user_id ?? ""} onChange={(e) => flip("automatic", auto.is_on, e.target.value || null)}>
+                      <option value="">Everyone</option>
+                      {people.map((p) => <option key={p.id} value={p.id}>Only {p.full_name} (trial)</option>)}
+                    </select>
+                  </label>
+                  {KINDS.map(([key, name, hint]) => (
+                    <div key={key} className="flex flex-wrap items-center justify-between gap-2">
+                      <Toggle label={name} hint={hint} on={!!s.switches.find((x) => x.key === key)?.is_on} disabled={busy} onChange={(v) => flip(key, v)} />
+                      {s.state === "connected" ? <Button variant="plain" disabled={busy} onClick={() => test(key)}>Send me a sample</Button> : null}
+                    </div>
+                  ))}
+                  <p className="text-xs text-muted">Staff are emailed from 08:00 to 18:00 on their working days. Anything later waits for the next one.</p>
                 </div>
               ) : null}
               {s.recent.length ? (
@@ -142,7 +195,10 @@ export function EmailSettings() {
                           <span className="block break-words">{m.subject}</span>
                           <span className="block text-xs text-muted">To {m.to_address}, {when(m.created_at)}{m.last_error ? `. ${m.last_error}` : ""}</span>
                         </span>
-                        <Badge tone={t}>{l}</Badge>
+                        <span className="flex items-center gap-2">
+                          {m.category !== "test" && (m.status === "failed" || m.status === "unconfirmed") ? <Button variant="plain" disabled={busy} onClick={() => resend(m)}>Send again</Button> : null}
+                          <Badge tone={t}>{l}</Badge>
+                        </span>
                       </li>
                     );
                   })}

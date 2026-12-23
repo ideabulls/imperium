@@ -31,6 +31,7 @@ from app.modules.golive.router import router as golive_router
 from app.modules.hats.router import router as hats_router
 from app.modules.health.router import router as health_router
 from app.modules.instructions.router import router as instructions_router
+from app.modules.instructions.special import router as special_router
 from app.modules.internal.router import router as internal_router
 from app.modules.kpis.router import router as kpis_router
 from app.modules.learning.memory_router import router as memory_router
@@ -109,6 +110,7 @@ def create_app(
         tasks_router,
         notifications_router,
         instructions_router,
+        special_router,
         queue_router,
         followups_router,
         commitments_router,

@@ -56,8 +56,13 @@ function DraftCard({ d, onDone }: { d: Draft; onDone: () => void }) {
         <span className="font-medium text-ink">{d.title}</span>
       </p>
       {d.capability_key === "ask.answer" ? <p className="mb-1 text-sm text-muted">Question: {String(d.body.question ?? "")}</p> : null}
+      {d.capability_key === "email.special" ? (
+        <p className="mb-1 text-sm text-muted">
+          To {(d.body.names as string[]).join(", ")} · Subject: <span className="text-ink">{String(d.body.subject)}</span>
+        </p>
+      ) : null}
       <p className="ai-edge rounded-xl border border-ai/20 bg-ai/[0.04] whitespace-pre-line px-3.5 py-2.5 text-sm leading-relaxed text-ink">{mainText(d)}</p>
-      {d.rationale ? <p className="mt-1.5 whitespace-pre-line text-xs text-muted">{d.capability_key === "sales.prospect" ? "Flags" : "Why"}: {d.rationale}</p> : null}
+      {d.rationale ? <p className="mt-1.5 whitespace-pre-line text-xs text-muted">{d.capability_key === "email.special" ? "" : d.capability_key === "sales.prospect" ? "Flags: " : "Why: "}{d.rationale}</p> : null}
       {d.capability_key === "sales.prospect" ? (
         <a href={`/sales?company=${String(d.body.company_id ?? "")}`} className="text-xs text-brand underline decoration-brand/30 underline-offset-2 hover:decoration-brand">See the evidence and score</a>
       ) : null}

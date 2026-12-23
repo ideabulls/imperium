@@ -15,7 +15,7 @@ Internal use only.
 - Only the AI gateway (`apps/api/app/ai/gateway`) may call Claude; a lint rule fails the build otherwise.
 - No AI output reaches an employee before Bimad approves it.
 - Every write is audited in the same transaction; the audit log is append-only and hash-chained.
-- Email goes only to active staff and Bimad, from one Zoho mailbox (`apps/api/app/modules/email`). For now only a test email to Bimad can be sent.
+- Email goes only to active staff and Bimad, from one Zoho mailbox (`apps/api/app/modules/email`). Automatic emails (Daily Instructions, special instructions) carry only text Bimad released or approved, and every kind stays off until Bimad switches it on in Settings.
 - Sign-in links and temporary passwords are never emailed; they are shown once to the founder.
 - All times are West Africa Time (Africa/Lagos).
 

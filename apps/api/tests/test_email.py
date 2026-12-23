@@ -308,7 +308,7 @@ def test_interrupted_send_shows_as_not_confirmed(
         database,
         lambda c: c.execute(
             """update ops.email_messages
-                  set status = 'sending', created_at = now() - interval '6 minutes'"""
+                  set status = 'sending', next_attempt_at = now() - interval '6 minutes'"""
         ),
     )
     assert status(api, f)["recent"][0]["status"] == "unconfirmed"

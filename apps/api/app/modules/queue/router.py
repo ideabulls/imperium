@@ -82,6 +82,18 @@ async def _apply(
             source="ai",
             draft_id=d["id"],
         )
+    elif cap == "email.special":
+        from app.modules.instructions.special import create
+
+        await create(
+            conn,
+            [UUID(str(u)) for u in body["user_ids"]],
+            str(body["subject"]),
+            str(body["text"]),
+            by,
+            source="ai",
+            draft_id=d["id"],
+        )
     elif cap == "ask.answer":
         from app.modules.brain.ask import apply_answer
 
