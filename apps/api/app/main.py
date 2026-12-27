@@ -17,6 +17,7 @@ from app.modules.availability.router import router as availability_router
 from app.modules.brain.ask import router as ask_router
 from app.modules.brain.hub import router as hub_router
 from app.modules.brain.knowledge import router as knowledge_router
+from app.modules.brain.records import router as records_router
 from app.modules.brief.router import router as brief_router
 from app.modules.checkins.router import router as checkins_router
 from app.modules.commitments.router import router as commitments_router
@@ -126,6 +127,7 @@ def create_app(
         meetings_router,
         hub_router,
         knowledge_router,
+        records_router,
         ask_router,
         reports_router,
         learning_router,

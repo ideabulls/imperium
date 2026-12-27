@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { EmailSettings } from "@/components/email-settings";
 import { Button, ErrorNote } from "@/components/form";
+import { RecordAccess } from "@/components/record-access";
 import { Card, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 
@@ -113,6 +114,7 @@ export default function SettingsPage() {
             <Button type="submit" variant="plain">Change phase</Button>
           </form>
         </Card>
+        <RecordAccess />
         <EmailSettings />
       </div>
     </>

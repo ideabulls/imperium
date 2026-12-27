@@ -20,6 +20,7 @@ function href(n: Item, founder: boolean) {
   if (n.record_type === "weekly_report") return "/report";
   if (n.record_type === "ideas") return "/context?kind=idea";
   if (n.record_type === "learning_report") return "/report?tab=learning";
+  if (n.record_type === "founder_record") return "/brain?tab=knowledge&section=open_questions";
   if (n.record_type === "memory_test") return "/brain?tab=test";
   if (n.record_type === "escalation") return "/escalations";
   if (n.record_type === "instructions" || n.record_type === "special_instruction") return "/instructions";

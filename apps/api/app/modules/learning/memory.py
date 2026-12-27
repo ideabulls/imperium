@@ -21,6 +21,7 @@ from app.core import db
 from app.modules.brain.ask import Evidence, compose, gather, write_advice
 from app.modules.brain.common import founder_id, notify
 from app.modules.brain.library import find_reusable
+from app.modules.brain.records import fact as record_fact
 
 log = structlog.get_logger()
 
@@ -50,6 +51,9 @@ def _records(ev: Evidence) -> list[tuple[str, str]]:
     out += [
         (f"{p['title']}, shared by {p['person']}", f"{p['title']} {p['body']} {p['replies'] or ''}")
         for p in ev.posts
+    ]
+    out += [
+        (r["title"], " ".join(str(v) for v in record_fact(r, 8000).values())) for r in ev.records
     ]
     # Every area is read for "who" questions; only the one asked about can hold the answer.
     out += [

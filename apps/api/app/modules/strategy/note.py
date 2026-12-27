@@ -165,7 +165,7 @@ def sources(
             "record": record,
             "id": str(rid),
             "label": "verified" if record in VERIFIED else "raw",
-            "who": _first(f, "person", "owner", "lead"),
+            "who": _first(f, "person", "owner", "lead", "recorded_by"),
             "day": _first(f, "day", "posted", "finished_on", "closed_on"),
             "title": cut(_first(f, "title", "name", "question") or "Daily Log", 160),
             "text": cut(
@@ -198,6 +198,7 @@ async def _new_ids(conn: asyncpg.Connection, since: datetime) -> set[UUID]:
                     and to_state in ('blocked', 'pushed_back', 'done', 'verified', 'cancelled')
            union select id from work.decisions where greatest(created_at, confirmed_at) > $1
            union select id from knowledge.units where approved_at > $1
+           union select id from knowledge.records where updated_at > $1
            union select id from work.initiatives where greatest(created_at, closed_at) > $1""",
         since,
     )

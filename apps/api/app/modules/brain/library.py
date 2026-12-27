@@ -17,6 +17,7 @@ import asyncpg
 
 from app.modules.brain.hub import find_posts
 from app.modules.brain.knowledge import search
+from app.modules.brain.records import find_records
 
 _ACRONYMS = {"IT", "US", "WHO"}  # words with another meaning in small letters
 _ASKS = r"(?=(?:who|whose|what|when|where|which|why|how)\b)"
@@ -100,6 +101,8 @@ async def find_reusable(
         return None
     if await _newer_evidence(conn, question, since):
         return None
+    if await _newer_records(conn, question, since, asker):
+        return None
     if words & _ROLES and await _areas_changed(conn, since):
         return None
     return lib
@@ -137,6 +140,9 @@ async def _sources_unchanged(conn: asyncpg.Connection, answer_id: UUID) -> bool:
             where p.id = any($1::uuid[]) and p.status <> 'archived' and p.updated_at <= $2
               and not exists (select 1 from knowledge.hub_comments c
                                where c.post_id = p.id and c.created_at > $2)
+           union all
+           select id from knowledge.records
+            where id = any($1::uuid[]) and status = 'active' and updated_at <= $2
            union all
            select h.id from core.hats h
             where h.id = any($1::uuid[]) and h.status = 'active'
@@ -181,6 +187,15 @@ async def _newer_evidence(conn: asyncpg.Connection, question: str, since: dateti
             since,
         )
     )
+
+
+async def _newer_records(
+    conn: asyncpg.Connection, question: str, since: datetime, asker: UUID
+) -> bool:
+    """Founder records count for Bimad's own questions only."""
+    if not await conn.fetchval("select role = 'founder' from core.users where id = $1", asker):
+        return False
+    return any(r["updated_at"] > since for r in await find_records(conn, question))
 
 
 async def _areas_changed(conn: asyncpg.Connection, since: datetime) -> bool:

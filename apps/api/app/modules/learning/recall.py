@@ -83,6 +83,10 @@ async def _corrections(conn: asyncpg.Connection, capabilities: list[str]) -> lis
               and (d.capability_key = any($2::text[])
                    or (d.capability_key = any($3::text[])
                        and d.mistake_type in ('wrong_fact', 'outdated_fact', 'wrong_person')))
+              -- a sensitive record serves only Bimad's own questions
+              and not exists (select 1 from knowledge.records r
+                               where r.section = 'sensitive_information'
+                                 and d.body -> 'used_ids' ? r.id::text)
             order by (d.mistake_type = 'wording'), d.decided_at desc limit $4""",
         clock.now_wat() - timedelta(days=CORRECTION_DAYS),
         capabilities,
