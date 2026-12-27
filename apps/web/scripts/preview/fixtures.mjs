@@ -178,6 +178,21 @@ const knowledge = [
   unit("ku4", "contact", "Kano Logistics finance", "Invoices go to Mr Sule in finance; Mrs Adeyemi moved to procurement.", { proposed_by_name: "Abdul Bello" }),
 ];
 
+const record = (id, section, title, more = {}) => ({ id, section, title, body: "", details: {}, answer: null, answered_at: null, created_by_name: "Bimad Founder", can_edit: true, created_at: iso(9, 0), updated_at: iso(9, 0), ...more });
+const records = [
+  record("r1", "confirmed_facts", "Afroshine is registered for VAT", { body: "The certificate is in the office safe." }),
+  record("r2", "business_opportunities", "Solar for Eko Hotel", { details: { prospect: "Eko Hotel", amount: 4500000, currency: "NGN", deal_status: "Proposal sent" }, body: "They want a visit in January." }),
+  record("r3", "strategic_recommendations", "Hire a second sales person", { body: "Abdul covers all of Lagos alone." }),
+  record("r4", "open_questions", "Who signs client contracts?", { created_by_name: "Abdul Bello" }),
+  record("r5", "open_questions", "Do we still sell cement?", { answer: "No, since 2025." }),
+  record("r6", "employee_responsibilities", "Client coordination", { details: { person: "Queen", role: "Coordinator", authority: "May approve up to NGN 50,000" } }),
+];
+const recordAccess = [["u0", "Joy", false, false], ["u1", "Queen", true, false], ["u3", "Abdul", true, true]].map(([user_id, full_name, can_add, sensitive]) => ({ user_id, full_name, can_add, sensitive }));
+const settings = {
+  escalation_thresholds: { task_overdue: [1, 2, 4] }, kpi_targets: {}, current_phase: 1, ai_model: "claude-opus-5-5", ai_effort: "medium", brief_reruns_per_day: 3, corrections_from: "2027-02-22",
+  _options: { ai_model: ["claude-opus-5-5"], ai_effort: ["medium"], kpi_labels: {} },
+};
+
 export function fixturesFor(who) {
   const common = {
     "/auth/me": who === "founder" ? founder : staff,
@@ -185,7 +200,7 @@ export function fixturesFor(who) {
     "/notifications": notifications,
   };
   if (who === "founder") {
-    return { ...common, "/radar": radar, "/checkins/overview": overview, "/strategy/initiatives": initiatives, "/objectives": objectives,
+    return { ...common, "/records/access/me": { can_add: true, sensitive: true }, "/records": records, "/records/access": recordAccess, "/settings": settings, "/radar": radar, "/checkins/overview": overview, "/strategy/initiatives": initiatives, "/objectives": objectives,
       "/sales/summary": sales, "/queue": queue, "/brief": brief,
       "/strategy/initiatives/i4": detail4, "/ask/mine": questions, "/knowledge": knowledge, "/escalations": [
         { id: "e1", rule_key: "task_overdue", subject_name: "Abdul Bello", record_type: "task", record_id: "t5", level: 3, title: "#39 Draft new payment terms letter is 3 days overdue", detail: "Blocked: waiting for legal wording.", opened_at: "2026-12-18T09:00:00Z", raised_at: iso(7, 0), resolved_at: null, resolution: null },

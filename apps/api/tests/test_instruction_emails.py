@@ -27,9 +27,12 @@ DAY = "2026-12-23"  # a Wednesday
 
 @pytest.fixture(autouse=True)
 def at(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    from app.modules.tasks import router as tasks
+
     def move(hour: int, day: str = DAY) -> None:
         now = datetime.fromisoformat(f"{day}T{hour:02d}:00:00").replace(tzinfo=clock.WAT)
         monkeypatch.setattr(clock, "now_wat", lambda: now)
+        monkeypatch.setattr(tasks, "now_wat", lambda: now)  # it holds its own reference
 
     move(11)
     # Only email is under test here, not the day's scheduled jobs.

@@ -103,7 +103,13 @@ def _staff_view(facts: dict[str, Any], name: str) -> dict[str, Any]:
     }
 
 
-_HIT = {"knowledge_unit": "knowledge", "decision": "decision", "hub_post": "post"}
+_HIT = {
+    "knowledge_unit": "knowledge",
+    "decision": "decision",
+    "hub_post": "post",
+    "founder_fact": "record",
+    "founder_note": "record",
+}
 
 
 def _titles(facts: Any) -> dict[str, str]:

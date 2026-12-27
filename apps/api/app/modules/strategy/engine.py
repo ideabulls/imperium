@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.ai import gateway
 from app.core import clock, db
+from app.modules.brain import records as founder_records
 from app.modules.brain.hub import find_posts
 from app.modules.learning import recall
 from app.modules.strategy import history
@@ -446,6 +447,11 @@ async def evidence_pack(
         )
     ]
 
+    recorded = [
+        {"ref": ref_for(f"F{n}", founder_records.record_type(r), r["id"])} | founder_records.fact(r)
+        for n, r in enumerate(await founder_records.for_review(conn), start=1)
+    ]
+
     facts = {
         "today": day.isoformat(),
         "window": f"{since.isoformat()} to {day.isoformat()}",
@@ -460,6 +466,7 @@ async def evidence_pack(
         "sales_companies": companies,
         "decisions": decisions,
         "approved_knowledge": knowledge,
+        "founder_records": recorded,
     } | await history.outcomes(conn, day, ref_for)
     return facts, refs
 

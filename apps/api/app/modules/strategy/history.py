@@ -9,6 +9,7 @@ from uuid import UUID
 import asyncpg
 
 from app.core import clock
+from app.modules.brain import records
 from app.modules.brain.knowledge import query_words
 
 OUTCOME_DAYS = 180
@@ -16,12 +17,13 @@ PER_KIND = 6  # older records of each kind that may join one request
 TEXT = 600
 
 # Confirmed by Bimad. Everything else is what one person reported.
-VERIFIED = {"knowledge_unit", "decision", "objective", "initiative", "answer"}
+VERIFIED = {"knowledge_unit", "decision", "objective", "initiative", "answer", "founder_fact"}
 
 RULES = """
 - closed_initiatives, finished_tasks, withdrawn_decisions and rejected_proposals show how earlier
   ideas turned out. Learn from them: build on what helped, and do not suggest again what failed or
   was refused unless you can say what has changed since."""
+RULES += records.RULES
 
 
 def cut(v: Any, n: int) -> str:

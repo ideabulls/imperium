@@ -100,6 +100,16 @@ const STAGES = {
     { name: "08-skip-link-keyboard-light", who: "founder", path: "/escalations", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "0" },
       act: (p) => p.keyboard.press("Tab") },
   ],
+  records: [
+    { name: "01-records-desktop-light", who: "founder", path: "/brain?tab=knowledge&section=business_opportunities", size: "desktop", theme: "light", full: true, prefs: { "imperium.nav.compact": "0" },
+      act: (p) => p.getByRole("button", { name: "Add a record" }).click() },
+    { name: "02-records-questions-phone-dark", who: "founder", path: "/brain?tab=knowledge&section=open_questions", size: "phone", theme: "dark", full: true },
+    { name: "03-records-upload-desktop-light", who: "founder", path: "/brain?tab=knowledge", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "0" },
+      act: (p) => p.getByRole("button", { name: "Upload JSON" }).click() },
+    { name: "04-records-access-desktop-light", who: "founder", path: "/settings", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "0" },
+      act: (p) => p.locator("#records").scrollIntoViewIfNeeded() },
+    { name: "05-staff-without-access", who: "staff", path: "/brain?tab=knowledge", size: "desktop", theme: "light" },
+  ],
   survey: [
     { name: "x00-queue", who: "founder", path: "/queue", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "0" } },
     { name: "x01-escalations", who: "founder", path: "/escalations", size: "desktop", theme: "light", prefs: { "imperium.nav.compact": "0" } },

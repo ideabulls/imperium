@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
 import { Button, ErrorNote, fieldClass } from "@/components/form";
+import { FounderRecords } from "@/components/founder-records";
 import { Icon, type IconName } from "@/components/icons";
 import { MemoryTest } from "@/components/memory-test";
 import { AiTag, Badge, Card, Empty, PageTitle, Skeleton, Tabs, type BadgeTone } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fmtTime } from "@/lib/tasks";
 
-type Hit = { kind: "knowledge" | "answer" | "decision" | "area" | "post" | "other"; id: string; title: string; snippet: string; verified?: boolean | null };
+type Hit = { kind: "knowledge" | "answer" | "decision" | "area" | "post" | "record" | "other"; id: string; title: string; snippet: string; verified?: boolean | null };
 type Question = { id: string; question: string; status: string; mode: string | null; advice: boolean; answer: string | null; draft: string | null; sources: Hit[]; created_at: string };
 type Post = { id: string; kind: string; title: string; body: string; tags: string[] };
 type Unit = { id: string; kind: string; title: string; body: string; what_happened: string | null; do_next_time: string | null; tags: string[]; status: string; proposed_by_name: string | null; curated_by_name: string | null; reject_reason: string | null; source_post_id: string | null; updated_at: string };
@@ -19,9 +20,9 @@ type Gap = { id: string; question: string; raised_by_name: string | null; status
 const field = fieldClass;
 const UNIT_KIND: Record<string, string> = { fact: "Fact", procedure: "How we do it", policy: "Policy", lesson: "Lesson learned", contact: "Contact", faq: "FAQ" };
 const Q_STATUS: Record<string, string> = { pending: "Waiting for Bimad to check the answer", answered: "Answered", no_answer: "Not known yet: sent to Joy as a knowledge gap", rejected: "Not answered" };
-const HIT: Record<string, string> = { knowledge: "Knowledge", answer: "Approved answer", decision: "Decision", post: "Shared post" };
-const HIT_ICON: Record<string, IconName> = { knowledge: "brain", answer: "check", decision: "flag", area: "layers", post: "context", other: "clipboard" };
-const checked = (h: Hit) => h.verified ?? !["post", "other"].includes(h.kind);
+const HIT: Record<string, string> = { knowledge: "Knowledge", answer: "Approved answer", decision: "Decision", post: "Shared post", record: "Your record" };
+const HIT_ICON: Record<string, IconName> = { knowledge: "brain", answer: "check", decision: "flag", area: "layers", post: "context", record: "crown", other: "clipboard" };
+const checked = (h: Hit) => h.verified ?? !["post", "record", "other"].includes(h.kind);
 type Mode = "auto" | "knowledge" | "chairman";
 const HINT: Record<Mode, string> = {
   auto: "Imperium picks the mode from your wording.",
@@ -49,7 +50,8 @@ export default function BrainPage() {
   // "Make it knowledge" on a Company Context post opens here with ?from=<post id>.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("tab") === "test") setTab("test");
+    const wanted = params.get("tab");
+    if (wanted === "test" || wanted === "knowledge") setTab(wanted);
     const from = params.get("from");
     if (!from) return;
     api.get<Post>(`/hub/${from}`).then((p) => {
@@ -69,6 +71,7 @@ export default function BrainPage() {
         <div className="mb-4"><UnitForm initial={draftFrom} onDone={() => setDraftFrom(null)} /></div>
       ) : null}
       {tab === "ask" ? <Ask /> : null}
+      {tab === "knowledge" ? <FounderRecords /> : null}
       {tab === "knowledge" ? <KnowledgeList onNew={() => setDraftFrom({})} /> : null}
       {tab === "review" ? <Review founder={me?.role === "founder"} /> : null}
       {tab === "test" && curator ? <MemoryTest founder={me?.role === "founder"} /> : null}
@@ -130,7 +133,7 @@ function Ask() {
             <p className="mt-1.5 text-xs text-white/70">{HINT[mode]}</p>
           </fieldset>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="flex items-center gap-1.5 text-xs text-white/70"><Icon name="shield" size={14} />{founder ? "Imperium uses everything shared with it, your private posts and Daily Logs. Only you see these answers." : "Imperium uses approved knowledge and everything shared with the team. Bimad checks every AI answer before you see it."}</p>
+            <p className="flex items-center gap-1.5 text-xs text-white/70"><Icon name="shield" size={14} />{founder ? "Imperium uses everything shared with it, your records, your private posts and Daily Logs. Only you see these answers." : "Imperium uses approved knowledge and everything shared with the team. Bimad checks every AI answer before you see it."}</p>
             <Button type="submit" variant="ai" disabled={busy}><Icon name="sparkle" size={16} />{busy ? "Looking…" : "Ask"}</Button>
           </div>
           {error ? <div className="rounded-lg bg-white/95 p-1"><ErrorNote message={error} /></div> : null}
@@ -165,7 +168,7 @@ function Ask() {
                     {x.sources.map((s) => (
                       <span key={s.kind + s.id} className="inline-flex items-center gap-1 rounded-full bg-raised px-2 py-0.5 text-ink ring-1 ring-inset ring-line/70">
                         <Icon name={HIT_ICON[s.kind] ?? "brain"} size={12} />{s.title}
-                        <span className={checked(s) ? "text-ok" : "text-muted"}>({checked(s) ? "confirmed" : "reported, not checked"})</span>
+                        <span className={checked(s) ? "text-ok" : "text-muted"}>({checked(s) ? "confirmed" : s.kind === "record" ? "not confirmed" : "reported, not checked"})</span>
                       </span>
                     ))}
                   </div>

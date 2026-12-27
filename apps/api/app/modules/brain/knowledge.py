@@ -77,7 +77,7 @@ class BatchBody(BaseModel):
 
 
 class Hit(BaseModel):
-    kind: Literal["knowledge", "answer", "decision", "area", "post", "other"]
+    kind: Literal["knowledge", "answer", "decision", "area", "post", "record", "other"]
     id: UUID
     title: str
     snippet: str

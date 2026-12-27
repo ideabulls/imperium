@@ -11,7 +11,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 import asyncpg
@@ -29,6 +29,10 @@ from app.modules.brain.common import curator_ids, notify
 from app.modules.brain.hub import find_posts
 from app.modules.brain.knowledge import Hit, search
 from app.modules.brain.library import find_reusable
+from app.modules.brain.records import RULES as RECORD_RULES
+from app.modules.brain.records import fact as record_fact
+from app.modules.brain.records import find_records as find_founder_records
+from app.modules.brain.records import record_type
 from app.modules.strategy.history import find_records
 
 router = APIRouter(prefix="/ask", tags=["brain"])
@@ -124,6 +128,17 @@ def _post_hit(p: asyncpg.Record) -> Hit:
     return Hit(kind="post", id=p["id"], title=p["title"], snippet=said + p["body"][:240], rank=1.0)
 
 
+def _record_hit(r: asyncpg.Record) -> Hit:
+    return Hit(
+        kind="record",
+        id=r["id"],
+        title=r["title"],
+        snippet=(r["answer"] or r["body"])[:240],
+        rank=1.0,
+        verified=record_type(r) == "founder_fact",
+    )
+
+
 async def _question(conn: asyncpg.Connection, qid: UUID) -> Question:
     r = await conn.fetchrow(
         """select q.*, u.role = 'founder' as by_founder, d.body as draft_body
@@ -205,7 +220,11 @@ async def ask(body: AskBody, user: SignedIn, request: Request, bg: BackgroundTas
             return await _question(conn, qid)
         hits = await search(conn, q, limit=8, private=user.is_founder)
         units = [h for h in hits if h.kind == "knowledge"]
-        found = hits or await find_posts(conn, q, user.is_founder) or await areas_for(conn, q)
+        found: list[Any] = (
+            hits or await find_posts(conn, q, user.is_founder) or await areas_for(conn, q)
+        )
+        if not found and user.is_founder:
+            found = await find_founder_records(conn, q)
         if not found and not (advice and gateway.live()):
             await conn.execute(
                 "update knowledge.questions set status = 'no_answer' where id = $1", qid
@@ -242,12 +261,15 @@ async def _search_answer(conn: asyncpg.Connection, qid: UUID, hits: list[Hit]) -
     found = [_area_hit(a) for a in await areas_for(conn, question) if a["named"] and a["owner"]]
     found += [h for h in hits if h.kind != "answer"]
     found += [_post_hit(p) for p in await find_posts(conn, question, r["by_founder"], limit=3)]
+    if r["by_founder"]:
+        found += [_record_hit(x) for x in await find_founder_records(conn, question, limit=5)]
     if not found:
         await conn.execute("update knowledge.questions set status = 'no_answer' where id = $1", qid)
         if not r["advice"]:
             await open_gap(conn, qid, question, r["asked_by"])
         return
     label = {"knowledge": "Knowledge", "decision": "Decision", "area": "Area", "post": "Shared"}
+    label["record"] = "Your record"
     text = "Imperium found these items:\n" + "\n".join(
         f"• {label[h.kind]}: {h.title}. {h.snippet}" for h in found[:8]
     )
@@ -267,10 +289,11 @@ class Evidence:
     units: list[asyncpg.Record]
     areas: list[asyncpg.Record]
     posts: list[asyncpg.Record] = field(default_factory=list)
+    records: list[asyncpg.Record] = field(default_factory=list)  # only for Bimad
 
     @property
     def empty(self) -> bool:
-        return not (self.hits or self.areas or self.posts)
+        return not (self.hits or self.areas or self.posts or self.records)
 
 
 async def gather(
@@ -287,7 +310,11 @@ async def gather(
         [h.id for h in hits if h.kind == "knowledge"] if unit_ids is None else unit_ids,
     )
     return Evidence(
-        hits, units, await areas_for(conn, question), await find_posts(conn, question, private)
+        hits,
+        units,
+        await areas_for(conn, question),
+        await find_posts(conn, question, private),
+        await find_founder_records(conn, question) if private else [],
     )
 
 
@@ -318,9 +345,13 @@ async def compose(
         "shared_posts": [{"id": str(p["id"])} | _post_fact(p) for p in ev.posts],
         "areas": [{"id": str(a["id"])} | _area_fact(a) for a in ev.areas],
     }
+    if ev.records:
+        material["founder_records"] = [
+            {"id": str(r["id"])} | record_fact(r, 4000) for r in ev.records
+        ]
     res = await gateway.run(
         capability,
-        SYSTEM,
+        SYSTEM + (RECORD_RULES if ev.records else ""),
         f"Question: {question}\n\nCompany records as JSON:\n"
         + json.dumps(material, ensure_ascii=False),
         AIAnswer,
@@ -351,6 +382,7 @@ async def _write_fact(r: asyncpg.Record) -> Written:
     ]
     given += [h for h in ev.hits if h.kind != "knowledge"]
     given += [_post_hit(p) for p in ev.posts] + [_area_hit(x) for x in ev.areas]
+    given += [_record_hit(x) for x in ev.records]
     used = set(a.used_ids)
     return Written(
         a.answered, a.answer, a.used_ids, [h for h in given if str(h.id) in used], a.conflicts
@@ -378,6 +410,7 @@ async def write_advice(
         matching += [("hub_post", p["id"], _post_fact(p)) for p in ev.posts]
         if founder:
             matching += await find_records(conn, question)
+            matching += [(record_type(x), x["id"], record_fact(x, 1500)) for x in ev.records]
         areas = [_area_fact(x) for x in await conn.fetch(_AREAS, "")]
         facts, known = await picture(conn, matching, areas, founder, name)
     a, res = await advise(question, facts, founder, name, capability)
