@@ -65,6 +65,7 @@ class TeamMember(BaseModel):
     status: str
     job_title: str | None
     missing: list[str]
+    records: int  # Bimad's "Employee responsibilities" records about this person
 
 
 class Setup(BaseModel):

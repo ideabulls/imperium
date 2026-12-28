@@ -51,7 +51,7 @@ export type Plan = PlanRow & {
 
 export type Division = { key: string; name: string };
 export type Figure = { key: string; period: string; amount: number; currency: string; note: string | null };
-export type Member = { user_id: string; name: string; status: string; job_title: string | null; missing: string[] };
+export type Member = { user_id: string; name: string; status: string; job_title: string | null; missing: string[]; records: number };
 export type Setup = {
   year: number; figures: Figure[]; countries: string[]; divisions: Division[]; people: string[]; without_account: string[]; team: Member[];
 };
