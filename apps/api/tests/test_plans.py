@@ -2,6 +2,7 @@
 All amounts here are invented."""
 
 import asyncio
+import json
 from typing import Any
 
 import asyncpg
@@ -12,6 +13,7 @@ from app.ai import gateway
 from app.core import db
 from app.jobs import runner
 from app.modules.plans import content as c
+from app.modules.plans.engine import likeness
 from tests.test_auth_users import founder_session, h
 from tests.test_checkins import at
 from tests.test_dailylog import sql
@@ -309,6 +311,65 @@ def test_missing_figures_become_questions(api: TestClient, database: str, claude
     assert all(s["profit"] is None and s["project_costs"] is None for s in p["scenarios"])
     assert "no profit is shown" in p["questions"][0]
     assert part(p, "2027-Q1")["content"]["revenue_target"]["label"] == "recommendation"
+
+
+def test_names_are_matched_but_never_guessed() -> None:
+    assert likeness("Yusuf", "Yusufy Adeleke") and likeness("Abdul", "Toba Abdul")
+    assert likeness("Joy Omagu", "Joy Omagu") > likeness("Joy", "Joy Omagu")
+    assert not likeness("Joy Bello", "Joy Omagu")  # one shared word is not the same person
+    assert not likeness("Al", "Alice Obi") and not likeness("", "Joy Omagu")
+
+
+def test_bimads_records_fill_an_empty_profile(
+    api: TestClient, database: str, claude: Claude
+) -> None:
+    f, _, _ = world(api)
+
+    def record(person: str, **details: str) -> None:
+        r = api.post(
+            "/api/v1/records",
+            headers=h(f),
+            json={
+                "section": "employee_responsibilities",
+                "title": f"Work of {person}",
+                "body": f"{person} wins hotel customers. " + "x" * 600 + " LAST-WORDS",
+                "details": {"person": person} | details,
+            },
+        )
+        assert r.status_code in (200, 201), r.text
+
+    record("Abdul Toba", role="Head of sales")
+    s = api.get(f"{URL}/setup?year=2027", headers=h(f)).json()
+    abdul, queen = s["team"]
+    assert abdul["missing"] == ["skills"] and abdul["records"] == 1
+    assert abdul["job_title"] == "Head of sales"
+    assert queen["missing"] == ["job title", "job description", "skills"] and queen["records"] == 0
+
+    generate(api, f)
+    people = json.loads(claude.prompts[0].split("DATA (JSON)\n")[1])["people"]
+    said = next(p for p in people if p["name"] == "Abdul")["responsibilities_recorded_by_bimad"]
+    assert said[0]["text"].endswith("LAST-WORDS") and said[0]["ref"].startswith("F")
+    assert "responsibilities_recorded_by_bimad" not in next(
+        p for p in people if p["name"] == "Queen"
+    )
+
+    # A name that fits two accounts is left alone.
+    for first, full in (("Musa", "Abdul Bello"), ("Grace", "Queen Bello")):
+        uid, _ = staff(api, f, first)
+        sql(
+            database,
+            lambda conn, uid=uid, full=full: conn.execute(
+                "update core.users set full_name = $2 where id = $1::uuid", uid, full
+            ),
+        )
+    record("Bello")
+    s = api.get(f"{URL}/setup?year=2027", headers=h(f)).json()
+    assert {t["name"]: t["records"] for t in s["team"]} == {
+        "Abdul": 1,
+        "Abdul Bello": 0,
+        "Queen": 0,
+        "Queen Bello": 0,
+    }
 
 
 def test_figures_keep_history_and_one_currency(

@@ -97,11 +97,17 @@ export function PlanSetup({ setup, onSaved }: { setup: Setup; onSaved: (s: Setup
                   {setup.team.map((m) => (
                     <li key={m.user_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                       <span className="text-ink"><b className="font-semibold">{m.name}</b>{m.job_title ? <span className="text-muted"> · {m.job_title}</span> : null}</span>
-                      {m.status !== "active" ? <Badge tone="neutral">Not active</Badge> : m.missing.length ? <Badge tone="warn">Missing: {m.missing.join(", ")}</Badge> : <Badge tone="ok">Profile complete</Badge>}
+                      {m.status !== "active" ? <Badge tone="neutral">Not active</Badge> : m.records ? (
+                        <span className="flex flex-wrap items-center gap-2">
+                          {m.missing.length ? <span className="text-xs text-muted">Not in the profile: {m.missing.join(", ")}</span> : null}
+                          <Badge tone="ok">In your Knowledge records</Badge>
+                        </span>
+                      ) : m.missing.length ? <Badge tone="warn">Missing: {m.missing.join(", ")}</Badge> : <Badge tone="ok">Profile complete</Badge>}
                     </li>
                   ))}
                 </ul>
               ) : <Empty>No staff accounts yet.</Empty>}
+              <p className="mt-2 text-xs text-muted">Imperium looks at each profile on the People screen and at your Employee responsibilities records under Corporate Brain, Knowledge.</p>
             </div>
           </div>
         </Card>

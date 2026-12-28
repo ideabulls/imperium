@@ -3,6 +3,7 @@ halves, then each quarter with its country lines. A step that fails leaves the f
 ones in place, and Bimad continues from there. Everything is a draft for Bimad only."""
 
 import json
+import re
 from datetime import date
 from typing import Any
 from uuid import UUID, uuid4
@@ -51,8 +52,9 @@ Rules:
 - Signed contracts, invoiced revenue and cash received are three different measures. Name which one
   you mean, give each its own KPI, and never add them together.
 - Prefer newer records. When two records disagree, do not choose silently: report it.
-- Accountable people come from the people list, by their exact name, matched to their job, areas
-  and free capacity. If nobody fits, write "nobody yet" as the owner and say what is missing.
+- Accountable people come from the people list, by their exact name, matched to their job, areas,
+  responsibilities_recorded_by_bimad and free capacity. If nobody fits, write "nobody yet" as the
+  owner and say what is missing.
 - Be honest about what a small team can do. If a target looks out of reach on the evidence, say so
   and show what would have to be true.
 - You do not approve spending, sign contracts, change pay or staff, or send anything outside. You
@@ -86,8 +88,49 @@ def by_period(figures: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {f"{f['key']}:{f['period']}": f for f in figures}
 
 
+def likeness(a: str, b: str) -> int:
+    """How well two spellings of a name agree; 0 when they are different people. Bimad writes
+    "Yusuf" where the account says "Yusufy Adeleke", and "Abdul" for "Toba Abdul"."""
+    left, right = (re.findall(r"[^\W\d_]+", n.lower()) for n in (a, b))
+    if not left or not right:
+        return 0
+    if left == right:
+        return 100
+
+    def word(x: str, y: str) -> int:
+        close = min(len(x), len(y)) >= 4 and (x.startswith(y) or y.startswith(x))
+        return 2 if x == y else int(close)
+
+    scores = [max(word(x, y) for y in right) for x in left]
+    # A shared surname alone is not enough: every word of the shorter name must agree.
+    same = sum(s > 0 for s in scores) >= min(len(left), len(right))
+    return sum(scores) if same else 0
+
+
+async def duties(conn: asyncpg.Connection) -> dict[UUID, list[asyncpg.Record]]:
+    """Bimad's "Employee responsibilities" records by the account they are about, newest
+    first. A name that fits two accounts equally well is left out rather than guessed."""
+    users = await conn.fetch(
+        """select id, full_name, role = 'founder' as founder from core.users
+            where status = 'active'"""
+    )
+    out: dict[UUID, list[asyncpg.Record]] = {}
+    for r in await conn.fetch(
+        """select id, title, body, details, updated_at from knowledge.records
+            where status = 'active' and section = 'employee_responsibilities'
+            order by updated_at desc, id"""
+    ):
+        # The founder is in the running, so a record about Bimad never lands on someone else.
+        fits = {u["id"]: likeness(str(r["details"]["person"]), u["full_name"]) for u in users}
+        best = max(fits.values(), default=0)
+        who = [u for u in users if best and fits[u["id"]] == best]
+        if len(who) == 1 and not who[0]["founder"]:
+            out.setdefault(who[0]["id"], []).append(r)
+    return out
+
+
 async def team(conn: asyncpg.Connection) -> list[dict[str, Any]]:
-    """Every staff account, with what its profile still lacks."""
+    """Every staff account, with what neither its profile nor Bimad's own records say."""
     rows = await conn.fetch(
         """select u.id, u.full_name, u.status::text as status, p.job_title,
                   coalesce(p.job_description, '') <> '' as has_job,
@@ -95,13 +138,16 @@ async def team(conn: asyncpg.Connection) -> list[dict[str, Any]]:
              from core.users u left join core.employee_profiles p on p.user_id = u.id
             where u.role <> 'founder' order by u.full_name"""
     )
+    known = await duties(conn)
     out = []
     for r in rows:
+        records = known.get(r["id"], [])
+        role = next((x["details"]["role"] for x in records if x["details"].get("role")), None)
         missing = [
             what
             for what, there in (
-                ("job title", bool(r["job_title"])),
-                ("job description", r["has_job"]),
+                ("job title", bool(r["job_title"] or role)),
+                ("job description", r["has_job"] or bool(records)),
                 ("skills", r["has_skills"]),
             )
             if not there
@@ -111,17 +157,17 @@ async def team(conn: asyncpg.Connection) -> list[dict[str, Any]]:
                 "user_id": str(r["id"]),
                 "name": r["full_name"],
                 "status": r["status"],
-                "job_title": r["job_title"],
+                "job_title": r["job_title"] or role,
                 "missing": missing,
+                "records": len(records),
             }
         )
     return out
 
 
 def without_account(names: list[str], people: list[dict[str, Any]]) -> list[str]:
-    """Names Bimad wants planned for that match no account, by full or first name."""
-    known = {p["name"].lower() for p in people} | {p["name"].split()[0].lower() for p in people}
-    return [n for n in names if n.lower() not in known]
+    """Names Bimad wants planned for that match no account."""
+    return [n for n in names if not any(likeness(n, p["name"]) for p in people)]
 
 
 def gaps(year: int, figures: list[dict[str, Any]], missing: list[str]) -> list[str]:
@@ -224,6 +270,41 @@ async def _earlier_plan(conn: asyncpg.Connection, plan_id: UUID) -> dict[str, An
     }
 
 
+def _with_duties(
+    listed: list[dict[str, Any]],
+    team: list[dict[str, Any]],
+    by_user: dict[UUID, list[asyncpg.Record]],
+    known: dict[str, Any],
+) -> dict[str, Any]:
+    """Put what Bimad recorded about each person's work next to that person, in full enough to
+    plan from. Returns sources for the records the evidence did not carry yet."""
+    ref_of = {s["id"]: ref for ref, s in known.items()}
+    new: dict[str, Any] = {}
+    accounts = {p["name"]: p["user_id"] for p in team}
+    for person in listed:
+        records = by_user.get(UUID(accounts[person["name"]]), [])
+        if not records:
+            continue
+        said = []
+        for r in records[:5]:
+            ref = ref_of.get(str(r["id"]))
+            if ref is None:
+                ref = f"E{len(new) + 1}"
+                new[ref] = {
+                    "record": "founder_fact",
+                    "id": str(r["id"]),
+                    "label": "verified",
+                    "who": "Bimad",
+                    "day": r["updated_at"].astimezone(clock.WAT).date().isoformat(),
+                    "title": r["title"],
+                    "text": r["body"][:240],
+                }
+            extra = {k: v for k, v in r["details"].items() if k != "person"}
+            said.append({"ref": ref, "title": r["title"], "text": r["body"][:1500]} | extra)
+        person["responsibilities_recorded_by_bimad"] = said
+    return new
+
+
 async def _begin(plan: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """Read the evidence once and keep it with the plan, so all steps use the same facts."""
     year = plan["year"]
@@ -233,6 +314,7 @@ async def _begin(plan: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         markets = await _setting(conn, "plan_markets", {"countries": [], "divisions": []})
         people = await team(conn)
         names = await _setting(conn, "plan_people", [])
+        known |= _with_duties(facts["people"], people, await duties(conn), known)
         if plan["based_on"]:
             facts["earlier_plan"] = await _earlier_plan(conn, plan["based_on"])
     if not facts["people"]:
