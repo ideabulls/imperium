@@ -30,6 +30,7 @@ export const NAV: NavItem[] = [
   { href: "/radar", label: "Radar", roles: ["founder"], group: "executive", icon: "radar" },
   { href: "/brief", label: "Chairman Brief", roles: ["founder"], group: "executive", icon: "crown" },
   { href: "/strategy", label: "Strategy", roles: ["founder", "employee", "manager"], group: "executive", icon: "target" },
+  { href: "/planning", label: "Strategic Planning", roles: ["founder"], group: "executive", icon: "calendar" },
   { href: "/objectives", label: "Objectives", roles: ["founder", "employee", "manager"], group: "executive", icon: "flag" },
   { href: "/queue", label: "Verification Queue", roles: ["founder"], group: "executive", icon: "shield" },
 

@@ -40,6 +40,7 @@ from app.modules.learning.router import router as learning_router
 from app.modules.meetings.router import router as meetings_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.objectives.router import router as objectives_router
+from app.modules.plans.router import router as plans_router
 from app.modules.queue.router import router as queue_router
 from app.modules.radar.router import router as radar_router
 from app.modules.reports.router import router as reports_router
@@ -137,6 +138,7 @@ def create_app(
         demo_router,
         sales_router,
         strategy_router,
+        plans_router,
         note_router,
     ):
         app.include_router(r, prefix=API_PREFIX)

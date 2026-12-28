@@ -452,10 +452,31 @@ async def strategy_note(payload: dict[str, Any]) -> str:
     return await run_job(payload)
 
 
+async def plan_generate(payload: dict[str, Any]) -> str:
+    from app.modules.plans.engine import generate_job
+
+    return await generate_job(payload)
+
+
+async def plan_item(payload: dict[str, Any]) -> str:
+    from app.modules.plans.engine import item_job
+
+    return await item_job(payload)
+
+
+async def plan_activate(payload: dict[str, Any]) -> str:
+    from app.modules.plans.engine import activate_job
+
+    return await activate_job(payload)
+
+
 HANDLERS: dict[str, Handler] = {
     "strategy.note": strategy_note,
     "strategy.test": strategy_test,
     "strategy.review": strategy_review,
+    "plan.generate": plan_generate,
+    "plan.item": plan_item,
+    "plan.activate": plan_activate,
     "memory.schedule": memory_schedule,
     "memory.run": memory_run,
     "strategy.propose": strategy_propose,

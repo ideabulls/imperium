@@ -35,6 +35,7 @@ const RECORD: Record<string, string> = {
   checkin_item: "Check-in", daily_log: "Daily Log", hub_post: "Company Context", task: "Task", meeting: "Meeting", decision: "Decision",
   knowledge_unit: "Approved knowledge", objective: "Objective", initiative: "Strategy", sales_company: "Prospect",
   founder_fact: "Your record", founder_note: "Your record",
+  plan_figure: "Your planning figure", plan_target: "Target you approved",
 };
 const STANDING: Record<Hypothesis["status"], [string, "neutral" | "ok" | "warn" | "brand" | "risk"]> = {
   unproven: ["Unproven", "neutral"], supported: ["Supported, not proven", "brand"], weakened: ["Weakened", "warn"], confirmed: ["Confirmed by you", "ok"], rejected: ["Rejected by you", "risk"],

@@ -14,6 +14,7 @@ function href(n: Item, founder: boolean) {
   if (n.record_type === "brief") return "/brief";
   if (n.record_type === "initiative" && n.record_id) return `/strategy?id=${n.record_id}`;
   if (n.record_type === "strategy") return "/strategy";
+  if (n.record_type === "plan") return n.record_id ? `/planning?plan=${n.record_id}` : "/planning";
   if (n.record_type === "queue") return "/queue";
   if (n.record_type === "hub_post" && n.record_id) return `/context#${n.record_id}`;
   if (n.kind === "brief.ready") return "/brief";
