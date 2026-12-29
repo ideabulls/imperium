@@ -1,6 +1,6 @@
 """Job runner, driven by the scheduler's tick. Each tick enqueues the fixed
 daily jobs that have come due, then runs queued jobs for up to ~60 seconds,
-and last sends any email that is due."""
+and last sends any email and phone alert that is due."""
 
 import time
 from datetime import datetime, timedelta
@@ -10,6 +10,7 @@ import structlog
 from app.core import clock, db
 from app.jobs.handlers import HANDLERS
 from app.modules.email import outbox
+from app.modules.notifications import push
 
 log = structlog.get_logger()
 
@@ -96,4 +97,9 @@ async def tick() -> tuple[int, int]:
             log.info("email.run", prepared=prepared, attempted=attempted)
     except Exception as e:  # noqa: BLE001 - a problem with email must not stop the scheduler
         log.error("email.run_failed", error=f"{type(e).__name__}: {e}"[:300])
+    try:
+        if alerts := await push.run():
+            log.info("push.run", alerts=alerts)
+    except Exception as e:  # noqa: BLE001 - nor may a problem with phone alerts
+        log.error("push.run_failed", error=f"{type(e).__name__}: {e}"[:300])
     return queued, ran

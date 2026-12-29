@@ -41,3 +41,6 @@ services:
         sync: false
       - key: ZOHO_TOKEN_KEY
         generateValue: true
+      # Phone alerts. Changing it makes every phone switch alerts on again.
+      - key: WEB_PUSH_KEY
+        generateValue: true

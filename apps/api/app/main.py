@@ -1,7 +1,7 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core import db
@@ -38,6 +38,8 @@ from app.modules.kpis.router import router as kpis_router
 from app.modules.learning.memory_router import router as memory_router
 from app.modules.learning.router import router as learning_router
 from app.modules.meetings.router import router as meetings_router
+from app.modules.notifications import push
+from app.modules.notifications.router import devices_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.objectives.router import router as objectives_router
 from app.modules.plans.router import router as plans_router
@@ -80,6 +82,7 @@ def create_app(
         if settings.database_url:
             await db.open_pool(settings.database_url)
         yield
+        await push.stop()
         await db.close_pool()
 
     app = FastAPI(
@@ -92,6 +95,16 @@ def create_app(
     )
     app.state.auth_provider = auth_provider or _default_auth(settings)
     app.state.token_verifier = token_verifier or _default_verifier(settings)
+
+    @app.middleware("http")
+    async def alert_after_change(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        if request.method != "GET" and response.status_code < 400:
+            push.wake()
+        return response
+
     app.middleware("http")(request_context)
     app.add_middleware(
         CORSMiddleware,
@@ -115,6 +128,7 @@ def create_app(
         tasks_router,
         delay_router,
         notifications_router,
+        devices_router,
         instructions_router,
         special_router,
         queue_router,
