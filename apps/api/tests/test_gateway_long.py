@@ -1,0 +1,145 @@
+"""A long answer is streamed: slow ones finish, and a failure says why."""
+
+import asyncio
+import json
+from typing import Any
+
+import httpx2
+import pytest
+from pydantic import BaseModel
+
+from app.ai import gateway
+from app.core import db
+from tests.test_dailylog import sql
+
+
+class Answer(BaseModel):
+    word: str
+
+
+def events(text: str, stop: str = "end_turn") -> list[bytes]:
+    message = {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-opus-5-5",
+        "content": [],
+        "stop_reason": None,
+        "stop_sequence": None,
+        "usage": {"input_tokens": 1000, "output_tokens": 1},
+    }
+    parts: list[dict[str, Any]] = [
+        {"type": "message_start", "message": message},
+        {
+            "type": "content_block_start",
+            "index": 0,
+            "content_block": {"type": "text", "text": "", "citations": None},
+        },
+        *(
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": c},
+            }
+            for c in (text[:5], text[5:])
+        ),
+        {"type": "content_block_stop", "index": 0},
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": stop, "stop_sequence": None},
+            "usage": {"output_tokens": 200},
+        },
+        {"type": "message_stop"},
+    ]
+    return [f"event: {p['type']}\ndata: {json.dumps(p)}\n\n".encode() for p in parts]
+
+
+class Slow(httpx2.AsyncByteStream):
+    def __init__(self, chunks: list[bytes], pause: float) -> None:
+        self.chunks, self.pause = chunks, pause
+
+    async def __aiter__(self) -> Any:
+        for c in self.chunks:
+            await asyncio.sleep(self.pause)
+            yield c
+
+
+def ask(
+    database: str, monkeypatch: pytest.MonkeyPatch, answer: httpx2.Response
+) -> tuple[Any, list[dict[str, Any]]]:
+    """Run one call against a pretend API; returns the result or refusal, and what was sent."""
+    sent: list[dict[str, Any]] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        sent.append(json.loads(request.content))
+        return answer
+
+    real = gateway.anthropic.AsyncAnthropic
+    monkeypatch.setattr(gateway, "live", lambda: True)
+    monkeypatch.setattr(
+        gateway.anthropic,
+        "AsyncAnthropic",
+        lambda **kw: real(
+            **(kw | {"api_key": "test"}),
+            max_retries=0,
+            http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handle)),
+        ),
+    )
+
+    async def go() -> Any:
+        await db.open_pool(database)
+        try:
+            return await gateway.run_long("strategy.plan", "system", "prompt", Answer)
+        except gateway.AIRefused as e:
+            return e
+        finally:
+            await db.close_pool()
+
+    return asyncio.run(go()), sent
+
+
+def stream(chunks: list[bytes], pause: float = 0) -> httpx2.Response:
+    return httpx2.Response(
+        200, headers={"content-type": "text/event-stream"}, stream=Slow(chunks, pause)
+    )
+
+
+def last_run(database: str) -> dict[str, Any]:
+    async def get(conn: Any) -> Any:
+        return await conn.fetchrow("select * from ai.runs order by created_at desc limit 1")
+
+    return dict(sql(database, get))
+
+
+def test_streams_and_counts_the_cost(database: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    res, sent = ask(database, monkeypatch, stream(events('{"word": "yes"}'), 0.02))
+    assert res.parsed == Answer(word="yes")
+    assert sent[0]["stream"] is True and sent[0]["fallbacks"] == "default"
+    assert sent[0]["output_config"]["format"]["schema"]["required"] == ["word"]
+    r = last_run(database)
+    assert (r["result"], r["input_tokens"], r["output_tokens"]) == ("success", 1000, 200)
+
+
+def test_a_too_slow_answer_stops_and_says_so(
+    database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gateway, "LONG_SECONDS", 0.3)
+    res, sent = ask(database, monkeypatch, stream(events('{"word": "yes"}'), 0.12))
+    assert "took too long" in str(res) and len(sent) == 1  # not sent and paid for again
+    r = last_run(database)
+    assert r["result"] == "failure" and "Timeout" in r["error"] and r["input_tokens"] == 1000
+
+
+def test_a_refused_request_gives_the_reason(database: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    body = {
+        "type": "error",
+        "error": {"type": "invalid_request_error", "message": "Your credit balance is too low"},
+    }
+    res, _ = ask(database, monkeypatch, httpx2.Response(400, json=body))
+    assert "error 400" in str(res) and "credit balance is too low" in str(res)
+
+
+def test_a_cut_off_answer_is_not_used(database: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    res, _ = ask(database, monkeypatch, stream(events('{"word": "y', "max_tokens")))
+    assert "cut off" in str(res)
+    assert "max_tokens" in last_run(database)["error"]

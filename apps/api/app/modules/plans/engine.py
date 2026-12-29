@@ -392,7 +392,7 @@ def _brief(content: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _ask[T: BaseModel](task: str, facts: dict[str, Any], schema: type[T]) -> T:
-    res = await gateway.run(CAPABILITY, SYSTEM, _prompt(task, facts, {}), schema, max_tokens=24000)
+    res = await gateway.run_long(CAPABILITY, SYSTEM, _prompt(task, facts, {}), schema)
     parsed: T = res.parsed
     return parsed
 

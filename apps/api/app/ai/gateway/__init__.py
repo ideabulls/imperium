@@ -2,12 +2,14 @@
 monthly cap, and is written to the cost ledger (ai.runs, ops.cost_daily,
 ops.budget_periods). Nothing it returns reaches staff without Bimad's approval."""
 
+import asyncio
 import time
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
 import anthropic
+import httpx2
 import structlog
 from pydantic import BaseModel
 
@@ -251,6 +253,84 @@ async def run[T: BaseModel](
         raise AIRefused("failure", f"No usable answer (stop_reason={resp.stop_reason})")
     run_id = await _ledger(capability, resp.model, "success", inp, out, ms)
     return AIResult(resp.parsed_output, resp.model, _cost(resp.model, inp, out), run_id)
+
+
+# A long answer -----------------------------------------------------------------
+# Streamed, so a slow answer is not cut off by a request timeout and sent again. The limit
+# stays under the 10 minutes a job is reserved for, so a second run never starts beside it.
+LONG_SECONDS = 540
+
+
+def _why(e: Exception) -> str:
+    """The reason in words Bimad can act on. Only for features that Bimad alone sees."""
+    if isinstance(e, TimeoutError | anthropic.APITimeoutError):
+        return "Claude took too long to answer. Please continue; the finished parts are kept."
+    if isinstance(e, anthropic.APIStatusError):
+        if e.status_code in (429, 529) or e.status_code >= 500:
+            return f"Claude is busy right now (error {e.status_code}). Please try again later."
+        return f"Claude did not accept the request (error {e.status_code}): {e.message}"[:400]
+    return "The connection to Claude was lost. Please continue; the finished parts are kept."
+
+
+async def run_long[T: BaseModel](
+    capability: str, system: str, prompt: str, schema: type[T], max_tokens: int = 64000
+) -> AIResult:
+    await _guard(capability)
+    model = str(await _setting("ai_model", "claude-opus-5-5"))
+    effort = str(await _setting("ai_effort", "medium"))
+    client = anthropic.AsyncAnthropic(api_key=get_settings().anthropic_api_key, timeout=120)
+    started = time.monotonic()
+    inp = 0
+    try:
+        async with (
+            asyncio.timeout(LONG_SECONDS),
+            client.beta.messages.stream(
+                model=model,
+                max_tokens=max_tokens,
+                system=system,
+                messages=[{"role": "user", "content": prompt}],
+                output_config={  # type: ignore[arg-type]
+                    "effort": effort,
+                    "format": {
+                        "type": "json_schema",
+                        "schema": anthropic.transform_schema(schema),
+                    },
+                },
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+            ) as stream,
+        ):
+            async for event in stream:
+                if event.type == "message_start":
+                    inp = event.message.usage.input_tokens
+            resp = await stream.get_final_message()
+    except (anthropic.APIError, httpx2.TransportError, TimeoutError) as e:
+        ms = int((time.monotonic() - started) * 1000)
+        error = f"{type(e).__name__}: {e}"[:500]
+        await _ledger(capability, model, "failure", inp, ms=ms, error=error)
+        log.error("ai.failed", capability=capability, error=error, ms=ms)
+        raise AIRefused("failure", _why(e)) from e
+    ms = int((time.monotonic() - started) * 1000)
+    inp, out = resp.usage.input_tokens, resp.usage.output_tokens
+    text = "".join(b.text for b in resp.content if b.type == "text")
+    problem = None if resp.stop_reason == "end_turn" else f"stop_reason={resp.stop_reason}"
+    parsed = None
+    if problem is None:
+        try:
+            parsed = schema.model_validate_json(text)
+        except ValueError as e:
+            problem = f"unparsable: {e}"[:500]
+    if parsed is None:
+        await _ledger(capability, resp.model, "failure", inp, out, ms, problem)
+        log.error("ai.failed", capability=capability, error=problem, ms=ms)
+        raise AIRefused(
+            "failure",
+            "Claude's answer was cut off because it was too long."
+            if resp.stop_reason == "max_tokens"
+            else "Claude's answer could not be used. Please continue to try again.",
+        )
+    run_id = await _ledger(capability, resp.model, "success", inp, out, ms)
+    return AIResult(parsed, resp.model, _cost(resp.model, inp, out), run_id)
 
 
 # Web research -----------------------------------------------------------------
