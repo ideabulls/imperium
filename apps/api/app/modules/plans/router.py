@@ -75,6 +75,8 @@ class Setup(BaseModel):
     divisions: list[dict[str, str]]
     people: list[str]
     without_account: list[str]
+    records: int  # founder records the plan reads; sensitive ones are left out
+    records_new: int  # of these, added or changed since the last plan was started
     team: list[TeamMember]
 
 
@@ -86,6 +88,13 @@ async def _setup(conn: asyncpg.Connection, year: int) -> Setup:
         )
     }
     team = await engine.team(conn)
+    read = await conn.fetchrow(
+        """select count(*) as n, count(*) filter (where updated_at > coalesce(
+                    (select max(created_at) from work.plans where year = $1), '-infinity')) as new
+             from knowledge.records
+            where status = 'active' and section <> 'sensitive_information'""",
+        year,
+    )
     names = settings.get("plan_people") or []
     markets = settings.get("plan_markets") or {}
     return Setup.model_validate(
@@ -97,6 +106,8 @@ async def _setup(conn: asyncpg.Connection, year: int) -> Setup:
             "people": names,
             "without_account": engine.without_account(names, team),
             "team": team,
+            "records": read["n"],
+            "records_new": read["new"],
         }
     )
 

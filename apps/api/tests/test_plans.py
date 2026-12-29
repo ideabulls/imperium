@@ -592,3 +592,30 @@ def test_arithmetic() -> None:
     raw[0].revenue_q1 = 1
     worked = c.scenarios(raw, {}, 2027, {})
     assert worked[0]["profit"] is None and worked[0]["times_last_year"] is None
+
+
+def test_every_answer_reaches_the_next_version(
+    api: TestClient, database: str, claude: Claude
+) -> None:
+    f, _, _ = world(api)
+    first = generate(api, f)
+    claude.prompts.clear()
+    for n in range(40):  # more than other reviews read, and longer
+        r = api.post(
+            "/api/v1/records",
+            headers=h(f),
+            json={
+                "section": "sensitive_information" if n == 0 else "confirmed_facts",
+                "title": f"Answer {n}",
+                "body": "y" * 1000 + f" END-{n}.",
+            },
+        )
+        assert r.status_code in (200, 201), r.text
+    s = api.get(f"{URL}/setup?year=2027", headers=h(f)).json()
+    assert (s["records"], s["records_new"]) == (39, 39)
+    generate(api, f, based_on=first["id"], reason="My answers are in")
+    assert len(claude.prompts) == 6
+    for prompt in claude.prompts:  # every step, not only the first
+        assert all(f"END-{n}." in prompt for n in range(1, 40)) and "END-0." not in prompt
+    assert "Which bank?" in claude.prompts[0]  # what the earlier version asked
+    assert api.get(f"{URL}/setup?year=2027", headers=h(f)).json()["records_new"] == 0

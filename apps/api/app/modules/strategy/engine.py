@@ -153,10 +153,11 @@ def _cut(v: Any, n: int = TEXT) -> str:
 
 
 async def evidence_pack(
-    conn: asyncpg.Connection, day: date
+    conn: asyncpg.Connection, day: date, in_full: bool = False
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The facts Claude reads, plus ref maps: objective ref -> id, and every
-    ref -> (record type, id) so evidence stays traceable after this run."""
+    ref -> (record type, id) so evidence stays traceable after this run.
+    in_full keeps all of what Bimad recorded, for work that must miss none of it."""
     since = day - timedelta(days=WINDOW_DAYS)
     recent = day - timedelta(days=RECENT_DAYS)
     records: dict[str, tuple[str, UUID]] = {}
@@ -321,7 +322,7 @@ async def evidence_pack(
             "kind": r["kind"],
             "person": r["full_name"],
             "title": r["title"],
-            "text": _cut(r["body"], 600),
+            "text": _cut(r["body"], 2000 if in_full else 600),
             **({"replies": _cut(r["replies"], 400)} if r["replies"] else {}),
             "only_bimad": r["visibility"] == "bimad",
             "posted": str(r["created_at"].date()),
@@ -436,20 +437,29 @@ async def evidence_pack(
             "ref": ref_for(f"K{n}", "knowledge_unit", r["id"]),
             "kind": r["kind"],
             "title": r["title"],
-            "text": _cut(r["body"], 300),
+            "text": _cut(r["body"], 2000 if in_full else 300),
         }
         for n, r in enumerate(
             await conn.fetch(
                 """select id, kind, title, body from knowledge.units where status = 'approved'
-                    order by (kind = 'lesson') desc, curated_at desc nulls last limit 30"""
+                    order by (kind = 'lesson') desc, curated_at desc nulls last limit $1""",
+                200 if in_full else 30,
             ),
             start=1,
         )
     ]
 
     recorded = [
-        {"ref": ref_for(f"F{n}", founder_records.record_type(r), r["id"])} | founder_records.fact(r)
-        for n, r in enumerate(await founder_records.for_review(conn), start=1)
+        {"ref": ref_for(f"F{n}", founder_records.record_type(r), r["id"])}
+        | (founder_records.fact(r, 8000) if in_full else founder_records.fact(r))
+        for n, r in enumerate(
+            await (
+                founder_records.for_review(conn, 500)
+                if in_full
+                else founder_records.for_review(conn)
+            ),
+            start=1,
+        )
     ]
 
     facts = {
