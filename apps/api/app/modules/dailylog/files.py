@@ -45,6 +45,7 @@ class LogFile(BaseModel):
     uploaded_at: datetime | None
     archived_at: datetime | None
     drive_link: str | None
+    task_id: UUID | None = None
 
 
 class NewFile(BaseModel):
@@ -52,6 +53,7 @@ class NewFile(BaseModel):
     note: str = Field(min_length=3, max_length=300)
     content_type: str | None = Field(default=None, max_length=200)
     size_bytes: int = Field(ge=1)
+    task_id: UUID | None = None  # evidence for this task of the author
 
 
 class Upload(BaseModel):
@@ -86,7 +88,7 @@ class ArchiveBody(BaseModel):
 
 
 _SELECT = """select f.id, f.user_id, u.full_name, f.day, f.file_name, f.note, f.content_type,
-                    f.size_bytes, f.status, f.uploaded_at, f.archived_at,
+                    f.size_bytes, f.status, f.uploaded_at, f.archived_at, f.task_id,
                     a.drive_link
                from work.daily_log_files f join core.users u on u.id = f.user_id
                left join work.file_archives a on a.id = f.archive_id"""
@@ -132,6 +134,21 @@ async def files_for(
     return [LogFile(**dict(r)) for r in rows]
 
 
+@router.get("/task/{task_id}/files", response_model=list[LogFile])
+async def task_files(task_id: UUID, user: SignedIn) -> list[LogFile]:
+    """Evidence for one task, for Bimad and the people who added it."""
+    async with db.connection() as conn:
+        rows = await conn.fetch(
+            _SELECT
+            + """ where f.task_id = $1 and (f.user_id = $2 or ($3 and f.status <> 'pending'))
+                order by f.created_at""",
+            task_id,
+            user.id,
+            user.is_founder,
+        )
+    return [LogFile(**dict(r)) for r in rows]
+
+
 @router.get("/{day}/files", response_model=list[LogFile])
 async def list_files(day: date, user: SignedIn, user_id: UUID | None = None) -> list[LogFile]:
     who = user_id or user.id
@@ -151,9 +168,17 @@ async def start_upload(day: date, body: NewFile, user: SignedIn) -> Upload:
         )
     now = clock.now_wat()
     async with db.transaction() as conn:
-        ok, why = await can_write(conn, user.id, day, now)
-        if not ok:
-            raise ApiError(409, "closed", why)
+        if body.task_id:  # evidence can be added on any day, whether or not a log is due
+            if day != now.date():
+                raise ApiError(422, "not_today", "Evidence for a task is added with today's date")
+            if not await conn.fetchval(
+                "select 1 from work.tasks where id = $1 and owner_id = $2", body.task_id, user.id
+            ):
+                raise ApiError(404, "not_found", "No such task")
+        else:
+            ok, why = await can_write(conn, user.id, day, now)
+            if not ok:
+                raise ApiError(409, "closed", why)
         await conn.execute(
             """delete from work.daily_log_files
                 where user_id = $1 and status = 'pending'
@@ -171,8 +196,8 @@ async def start_upload(day: date, body: NewFile, user: SignedIn) -> Upload:
         path = f"daily-logs/{day:%Y-%m}/{user.id}/{fid}/{_safe(body.file_name)}"
         await conn.execute(
             """insert into work.daily_log_files (id, user_id, day, file_name, note, content_type,
-                   size_bytes, storage_path)
-               values ($1, $2, $3, $4, $5, $6, $7, $8)""",
+                   size_bytes, storage_path, task_id)
+               values ($1, $2, $3, $4, $5, $6, $7, $8, $9)""",
             fid,
             user.id,
             day,
@@ -181,6 +206,7 @@ async def start_upload(day: date, body: NewFile, user: SignedIn) -> Upload:
             body.content_type,
             body.size_bytes,
             path,
+            body.task_id,
         )
         url = await get_storage().upload_url(BUCKET, path)
         r = await conn.fetchrow(_SELECT + " where f.id = $1", fid)
@@ -232,7 +258,7 @@ async def remove_file(file_id: UUID, user: SignedIn) -> None:
         if r["status"] == "archived":
             raise ApiError(409, "archived", "Archived files stay in Google Drive")
         ok, why = await can_write(conn, user.id, r["day"], now)
-        if not ok:
+        if not ok and not (r["task_id"] and r["day"] == now.date()):
             raise ApiError(409, "closed", why)
         await get_storage().delete(BUCKET, [r["storage_path"]])
         await conn.execute("delete from work.daily_log_files where id = $1", file_id)

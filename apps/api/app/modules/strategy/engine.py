@@ -233,7 +233,9 @@ async def evidence_pack(
                                 when 'medium' then 3 when 'large' then 8 else 2 end), 0)
                          from work.tasks t where t.owner_id = u.id
                           and t.state in ('assigned', 'acknowledged', 'pushed_back',
-                                          'in_progress', 'blocked'))::int as load
+                                          'in_progress', 'blocked')
+                          and (t.starts_on is null
+                               or t.starts_on <= current_date + 6))::int as load
                  from core.users u left join core.employee_profiles p on p.user_id = u.id
                 where u.status = 'active' and u.role <> 'founder' order by u.full_name"""
         )

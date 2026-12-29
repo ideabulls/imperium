@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { CorrectionFields, NO_CORRECTION, type Correction } from "@/components/correction-fields";
 import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { StrategyCard } from "@/components/strategy-card";
 import { AiTag, Badge, Card, Empty, PageSkeleton, PageTitle, Tabs, type BadgeTone } from "@/components/ui";
 import { api } from "@/lib/api";
+import type { ProposalRow } from "@/lib/plan-tasks";
 import { fmtDay, fmtTime } from "@/lib/tasks";
 
 type Draft = {
@@ -199,6 +201,24 @@ function Followups() {
   );
 }
 
+// Task changes are decided on Strategic Planning; this only points there.
+function TaskChanges() {
+  const [rows, setRows] = useState<ProposalRow[]>([]);
+  useEffect(() => { api.get<ProposalRow[]>("/plan-tasks?open_only=true").then((r) => setRows(r.filter((x) => x.status === "pending"))).catch(() => null); }, []);
+  if (!rows.length) return null;
+  return (
+    <div className="mb-4">
+      <Card title="Task changes waiting for you" icon="tasks" tone="brand">
+        <ul className="flex flex-col gap-2 text-sm">
+          {rows.map((r) => (
+            <li key={r.id}><Link href={`/planning?tasks=${r.id}`} className="font-medium text-brand hover:underline">{r.kind === "quarter" ? `Employee tasks for ${r.period}: ${r.waiting_for_you} waiting` : `Urgent${r.about_name ? ` for ${r.about_name}` : ""}: ${r.request}`}</Link></li>
+          ))}
+        </ul>
+      </Card>
+    </div>
+  );
+}
+
 export default function QueuePage() {
   const [tab, setTab] = useState<"approvals" | "followups">("approvals");
   useEffect(() => {
@@ -210,7 +230,7 @@ export default function QueuePage() {
       <div className="mb-4">
         <Tabs label="Queue sections" value={tab} onChange={setTab} items={[["approvals", "Approvals"], ["followups", "Follow-ups"]]} />
       </div>
-      {tab === "approvals" ? <Approvals /> : <Followups />}
+      {tab === "approvals" ? <><TaskChanges /><Approvals /></> : <Followups />}
     </>
   );
 }

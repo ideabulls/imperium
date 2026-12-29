@@ -61,6 +61,8 @@ EXPORT_TABLES = [
     "work.plan_figures",
     "work.plans",
     "work.plan_items",
+    "work.task_proposals",
+    "work.task_proposal_items",
     "work.weekly_reports",
     "work.learning_reports",
     "knowledge.hub_posts",

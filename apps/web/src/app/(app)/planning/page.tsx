@@ -9,13 +9,15 @@ import { Sources } from "@/components/intelligence-note";
 import { PlanPart } from "@/components/plan-item";
 import { PlanScenarios } from "@/components/plan-scenarios";
 import { PlanSetup } from "@/components/plan-setup";
+import { PlanTasks, PlanUrgent } from "@/components/plan-tasks";
 import { PlanVersions } from "@/components/plan-versions";
 import { AiTag, Badge, Card, Empty, Loading, PageTitle, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
+import type { Proposal } from "@/lib/plan-tasks";
 import { fullDay, PARTS_IN_PLAN, periodMonths, PERIODS, STATUS, toggle, type Plan, type PlanRow, type Setup } from "@/lib/plans";
 import { fmtTime } from "@/lib/tasks";
 
-type Tab = "plan" | "scenarios" | "questions" | "versions" | "setup";
+type Tab = "plan" | "scenarios" | "questions" | "versions" | "setup" | "tasks" | "urgent";
 const thisYear = new Date().getFullYear();
 const YEARS = [thisYear, thisYear + 1, thisYear + 2];
 
@@ -90,7 +92,7 @@ function Decide({ plan, chosen, onDone }: { plan: Plan; chosen: Set<string>; onD
         <form onSubmit={send} className="animate-enter flex flex-col gap-3 text-sm">
           {mode === "approve" ? (
             <>
-              <p className="text-ink">{all ? `All ${plan.items.length} parts will be approved.` : `${chosen.size} parts will be approved and ${plan.items.length - chosen.size} left out.`} No task is created and staff are not told.</p>
+              <p className="text-ink">{all ? `All ${plan.items.length} parts will be approved.` : `${chosen.size} parts will be approved and ${plan.items.length - chosen.size} left out.`} Staff are not told. Then write their tasks on the Employee tasks tab.</p>
               <label className="flex w-52 flex-col gap-1 font-medium text-ink">In force from<input required type="date" min={today} max={`${plan.year}-12-31`} value={from} onChange={(e) => setFrom(e.target.value)} className={fieldClass} /></label>
             </>
           ) : null}
@@ -145,17 +147,27 @@ function Head({ plan }: { plan: Plan }) {
   );
 }
 
-function Planning({ planId }: { planId: string | null }) {
+function Planning({ planId, tasksId, startTab }: { planId: string | null; tasksId: string | null; startTab: string | null }) {
   const me = useMe();
   const founder = me?.role === "founder";
   const [year, setYear] = useState(new Date().getMonth() >= 9 ? thisYear + 1 : thisYear);
-  const [tab, setTab] = useState<Tab>("plan");
+  const [tab, setTab] = useState<Tab>(startTab === "tasks" || startTab === "urgent" ? startTab : "plan");
+  const [proposal, setProposal] = useState<Proposal | null>(null); // the one a notification points to
   const [period, setPeriod] = useState<(typeof PERIODS)[number]>("");
   const [setup, setSetup] = useState<Setup | null>(null);
   const [rows, setRows] = useState<PlanRow[] | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [left, setLeft] = useState<Set<string>>(new Set()); // parts Bimad unticked
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!founder || !tasksId) return;
+    api.get<Proposal>(`/plan-tasks/${tasksId}`).then((p) => {
+      setProposal(p);
+      if (p.period) setYear(Number(p.period.slice(0, 4)));
+      setTab(p.kind === "quarter" ? "tasks" : "urgent");
+    }).catch((e: Error) => setError(e.message));
+  }, [founder, tasksId]);
 
   const linked = useRef(planId); // the version a notification points to
 
@@ -220,9 +232,9 @@ function Planning({ planId }: { planId: string | null }) {
 
   return (
     <>
-      <PageTitle eyebrow="Executive" sub="The year plan, its versions and your approval. Only you can see this page."
+      <PageTitle eyebrow="Executive" sub="The year plan, employee tasks and urgent changes. Only you can see this page."
         actions={
-          <select aria-label="Year" value={year} onChange={(e) => { setYear(Number(e.target.value)); setTab("plan"); }} className={`${fieldClass} min-h-10`}>
+          <select aria-label="Year" value={year} onChange={(e) => { setYear(Number(e.target.value)); if (tab !== "tasks") setTab("plan"); }} className={`${fieldClass} min-h-10`}>
             {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
           </select>
         }>
@@ -230,7 +242,7 @@ function Planning({ planId }: { planId: string | null }) {
       </PageTitle>
       <div className="flex flex-col gap-4">
         <Tabs label="Strategic Planning" value={tab} onChange={setTab} items={[
-          ["plan", "Plan"], ["scenarios", "Scenarios"], ["questions", asks ? `Questions (${asks})` : "Questions"], ["versions", "Versions"], ["setup", "Your figures"],
+          ["plan", "Plan"], ["tasks", "Employee tasks"], ["urgent", "Urgent changes"], ["scenarios", "Scenarios"], ["questions", asks ? `Questions (${asks})` : "Questions"], ["versions", "Versions"], ["setup", "Your figures"],
         ]} />
         <ErrorNote message={error} />
         {!rows || !setup ? (error ? null : <Loading />) : null}
@@ -289,6 +301,8 @@ function Planning({ planId }: { planId: string | null }) {
           </>
         ) : null}
 
+        {setup && tab === "tasks" ? <PlanTasks key={`${year}${proposal?.id ?? ""}`} year={year} team={setup.team} first={proposal} /> : null}
+        {setup && tab === "urgent" ? <PlanUrgent key={proposal?.id ?? ""} team={setup.team} first={proposal} /> : null}
         {rows && setup && tab === "scenarios" ? (plan ? <PlanScenarios plan={plan} /> : <Empty>Generate the plan first.</Empty>) : null}
         {rows && setup && tab === "questions" ? (
           plan ? (
@@ -317,8 +331,8 @@ function Planning({ planId }: { planId: string | null }) {
 }
 
 function FromLink() {
-  const planId = useSearchParams().get("plan");
-  return <Planning key={planId} planId={planId} />;
+  const q = useSearchParams();
+  return <Planning key={q.toString()} planId={q.get("plan")} tasksId={q.get("tasks")} startTab={q.get("tab")} />;
 }
 
 export default function PlanningPage() {

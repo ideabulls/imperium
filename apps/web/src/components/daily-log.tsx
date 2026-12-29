@@ -94,7 +94,7 @@ export function FileList({ files, canRemove, onRemoved }: { files: LogFile[]; ca
   );
 }
 
-function Attach({ day, onAdded }: { day: string; onAdded: () => void }) {
+export function Attach({ day, onAdded, taskId }: { day: string; onAdded: () => void; taskId?: string }) {
   const [file, setFile] = useState<File | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -112,7 +112,7 @@ function Attach({ day, onAdded }: { day: string; onAdded: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      await uploadFile(day, file, note.trim());
+      await uploadFile(day, file, note.trim(), taskId);
       setFile(null);
       setNote("");
       onAdded();
@@ -139,7 +139,7 @@ function Attach({ day, onAdded }: { day: string; onAdded: () => void }) {
       ) : null}
       <ErrorNote message={error} />
       <span className="text-xs text-muted">
-        Any file type, up to {MAX_MB} MB each. Bimad, and the colleagues who archive files each month, can open attachments. Your log text stays private to you and Bimad.
+        Any file type, up to {MAX_MB} MB each. Bimad, and the colleagues who archive files each month, can open attachments. {taskId ? "The file also appears in today's Daily Log." : "Your log text stays private to you and Bimad."}
       </span>
     </div>
   );
