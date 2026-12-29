@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/app-shell";
+import { FileList } from "@/components/daily-log";
 import { DelayAnswer, DelayForm } from "@/components/delay-form";
 import { Button, ErrorNote, fieldClass } from "@/components/form";
 import { TaskForm } from "@/components/task-form";
 import { Card, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
+import type { LogFile } from "@/lib/dailylog";
 import { EVENT_LABEL, fmtDay, fmtTime, openProposal, STATE_LABEL, STATE_TONE, type TaskDetail } from "@/lib/tasks";
 
 type Person = { id: string; full_name: string };
@@ -30,7 +32,10 @@ export default function TaskPage() {
   const [busy, setBusy] = useState(false);
   const [delaying, setDelaying] = useState(false);
 
+  const [files, setFiles] = useState<LogFile[]>([]);
+
   const load = useCallback(() => {
+    api.get<LogFile[]>(`/daily-log/task/${id}/files`).then(setFiles).catch(() => null);
     api.get<TaskDetail>(`/tasks/${id}`).then(setT).catch((e: Error) => setError(e.message));
   }, [id]);
   useEffect(load, [load]);
@@ -94,6 +99,11 @@ export default function TaskPage() {
     ["Due", `${fmtDay(t.due_on)}${t.slip_count ? ` (moved ${t.slip_count}×, first ${fmtDay(t.original_due_on)})` : ""}`],
     ["Priority", t.priority],
   ];
+  const planned: [string, string | null][] = [
+    ["Serves", t.supports], ["Starts", t.starts_on ? fmtDay(t.starts_on) : null], ["Market", t.country ? `${t.country}, ${t.division}` : null],
+    ["Measured by", t.kpi ? `${t.kpi}${t.kpi_target ? `: ${t.kpi_target}` : ""}` : null], ["Needs", t.needs], ["Progress", t.progress_pct ? `${t.progress_pct}%` : null],
+  ];
+  for (const [k, v] of planned) if (v) facts.push([k, v]);
   if (t.helped) facts.push(["Recommendation helped", HELPED.find(([v]) => v === t.helped)?.[1] ?? t.helped]);
   if (s === "assigned" && t.ack_due_at) facts.push(["Acknowledge by", fmtTime(t.ack_due_at)]);
 
@@ -186,12 +196,14 @@ export default function TaskPage() {
           </Card>
         ) : null}
 
+        {files.length ? <Card title="Evidence"><FileList files={files} onRemoved={load} /></Card> : null}
+
         <Card title="History">
           <ol className="flex flex-col gap-2 text-sm">
             {t.events.map((e) => (
               <li key={e.id}>
                 <span className="text-xs text-muted">{fmtTime(e.created_at)}</span>
-                <p><span className="font-medium">{e.actor_name ?? "Imperium"}</span> {EVENT_LABEL[e.kind] ?? e.kind}</p>
+                <p><span className="font-medium">{e.actor_name ?? "Imperium"}</span> {EVENT_LABEL[e.kind] ?? e.kind}{typeof e.data?.progress_pct === "number" ? ` to ${e.data.progress_pct}%` : ""}</p>
                 {e.note ? <p className="whitespace-pre-line text-muted">{e.note}</p> : null}
               </li>
             ))}

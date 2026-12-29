@@ -26,6 +26,7 @@ export const GROUPS: { key: NavGroup; label: string }[] = [
 // Who sees each screen is unchanged; only grouping, labels and icons are presentation.
 export const NAV: NavItem[] = [
   { href: "/today", label: "Today", roles: ["employee", "manager"], group: "my-day", icon: "sunrise" },
+  { href: "/my-plan", label: "My Plan", roles: ["employee", "manager"], group: "my-day", icon: "target" },
 
   { href: "/radar", label: "Radar", roles: ["founder"], group: "executive", icon: "radar" },
   { href: "/brief", label: "Chairman Brief", roles: ["founder"], group: "executive", icon: "crown" },

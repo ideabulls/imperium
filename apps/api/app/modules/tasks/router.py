@@ -6,7 +6,7 @@ Bimad verifies or reopens. Every change is a task event and an audit event.
 Queen (coordinator) sees the team board read-only.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
@@ -64,6 +64,16 @@ class Task(BaseModel):
     proof: str | None
     verified_at: datetime | None
     closed_reason: str | None
+    # Set on tasks that come from the year plan or a realignment.
+    starts_on: date | None
+    country: str | None
+    division: str | None
+    supports: str | None
+    kpi: str | None
+    kpi_target: str | None
+    needs: str | None
+    progress_pct: int
+    plan_period: str | None
     created_at: datetime
     updated_at: datetime
 
@@ -126,6 +136,8 @@ Action = Literal[
     "cancel",
     "rate",
     "comment",
+    "progress",
+    "support",
 ]
 
 
@@ -136,6 +148,7 @@ class ActionBody(BaseModel):
     blocked_by_user_id: UUID | None = None
     # Did Imperium's recommendation help? Asked on verify and rate.
     helped: Helped | None = None
+    progress_pct: int | None = Field(default=None, ge=0, le=100)
 
 
 # action -> (who may do it, allowed from-states, to-state, required field)
@@ -152,13 +165,15 @@ RULES: dict[str, tuple[str, tuple[str, ...], str | None, str | None]] = {
     "cancel": ("founder", ("suggested", "approved", *OPEN, "done"), "cancelled", "note"),
     "rate": ("founder", ("verified",), None, None),
     "comment": ("involved", (), None, "note"),
+    "progress": ("owner", ("acknowledged", "in_progress", "blocked"), None, None),
+    "support": ("owner", OPEN, None, "note"),
 }
 
 _SELECT = """
 select t.*, t.state::text as state, t.priority::text as priority,
        t.effort_size::text as effort_size,
        h.name as hat_name, o.full_name as owner_name, b.full_name as blocked_by_name,
-       obj.title as objective_title, ini.number as initiative_number,
+       obj.title as objective_title, ini.number as initiative_number, pi.period as plan_period,
        (t.due_on is not null and t.due_on < $1
         and t.state not in ('done', 'verified', 'cancelled')) as overdue,
        (t.state = 'assigned' and t.ack_due_at is not null and t.ack_due_at < now()) as ack_overdue
@@ -168,6 +183,7 @@ select t.*, t.state::text as state, t.priority::text as priority,
   left join core.users b on b.id = t.blocked_by_user_id
   left join work.objectives obj on obj.id = t.objective_id
   left join work.initiatives ini on ini.id = t.initiative_id
+  left join work.plan_items pi on pi.id = t.plan_item_id
 """
 
 
@@ -348,6 +364,7 @@ async def board(_: CoordinatorOrFounder) -> list[BoardColumn]:
     tasks = [_task(r) for r in rows]
     cols: list[BoardColumn] = []
     capacity = {p["id"]: p["capacity"] for p in people}
+    soon = _today() + timedelta(days=6)  # work that starts later is not this week's load
     for owner_id, name in [(p["id"], p["full_name"]) for p in people] + [(None, "Unassigned")]:
         mine = [t for t in tasks if t.owner_id == owner_id]
         if owner_id is None and not mine:
@@ -362,7 +379,9 @@ async def board(_: CoordinatorOrFounder) -> list[BoardColumn]:
                 awaiting_ack=sum(t.state == "assigned" for t in mine),
                 done_awaiting_verify=sum(t.state == "done" for t in mine),
                 load=sum(
-                    EFFORT_POINTS.get(t.effort_size or "", 2) for t in mine if t.state in OPEN
+                    EFFORT_POINTS.get(t.effort_size or "", 2)
+                    for t in mine
+                    if t.state in OPEN and (t.starts_on is None or t.starts_on <= soon)
                 ),
                 capacity=capacity.get(owner_id) if owner_id else None,
                 tasks=mine,
@@ -621,6 +640,10 @@ async def act(task_id: UUID, body: ActionBody, user: SignedIn, request: Request)
             raise ApiError(422, "missing", "Did Imperium's recommendation help? Choose an answer")
         if body.action == "rate" and not rated:
             raise ApiError(409, "wrong_state", "This task did not come from a recommendation")
+        if body.action == "progress" and body.progress_pct is None:
+            raise ApiError(422, "missing", "Please give the progress in percent")
+        if body.action == "progress" and body.progress_pct and t["state"] == "acknowledged":
+            to_state = "in_progress"  # work has begun
         if body.action == "approve":
             to_state = "assigned" if t["owner_id"] else "approved"
 
@@ -645,7 +668,7 @@ async def act(task_id: UUID, body: ActionBody, user: SignedIn, request: Request)
             if t["started_at"] is None:
                 sets["started_at"] = "now()"
         elif a == "done":
-            sets.update(done_at="now()", proof=body.proof)
+            sets.update(done_at="now()", proof=body.proof, progress_pct=100)
             if t["started_at"] is None:
                 sets["started_at"] = "now()"
             if t["state"] == "blocked":
@@ -653,7 +676,11 @@ async def act(task_id: UUID, body: ActionBody, user: SignedIn, request: Request)
         elif a == "verify":
             sets.update(verified_at="now()", verified_by=user.id)
         elif a == "reopen":
-            sets.update(done_at=None, proof=None)
+            sets.update(done_at=None, proof=None, progress_pct=90)
+        elif a == "progress":
+            sets["progress_pct"] = body.progress_pct
+            if to_state and t["started_at"] is None:
+                sets["started_at"] = "now()"
         elif a == "cancel":
             sets["closed_reason"] = body.note
         elif a == "approve" and to_state == "assigned":
@@ -696,13 +723,20 @@ async def act(task_id: UUID, body: ActionBody, user: SignedIn, request: Request)
             note,
             {"blocked_by_user_id": str(body.blocked_by_user_id)}
             if a == "block" and body.blocked_by_user_id
+            else {"progress_pct": body.progress_pct}
+            if a == "progress"
             else None,
         )
 
         num, title = t["number"], t["title"]
         founder = await _founder_id(conn)
-        if a in ("push_back", "block", "done"):
-            verb = {"push_back": "pushed back", "block": "is blocked on", "done": "finished"}[a]
+        if a in ("push_back", "block", "done", "support"):
+            verb = {
+                "push_back": "pushed back",
+                "block": "is blocked on",
+                "done": "finished",
+                "support": "asks for help with",
+            }[a]
             await _notify(
                 conn, founder, f"task.{a}", task_id, f"{user.full_name} {verb} task #{num}: {title}"
             )

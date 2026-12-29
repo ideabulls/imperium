@@ -33,6 +33,15 @@ export type Task = {
   proof: string | null;
   verified_at: string | null;
   closed_reason: string | null;
+  starts_on: string | null;
+  country: string | null;
+  division: string | null;
+  supports: string | null;
+  kpi: string | null;
+  kpi_target: string | null;
+  needs: string | null;
+  progress_pct: number;
+  plan_period: string | null;
 };
 
 export type TaskEvent = {
@@ -42,7 +51,7 @@ export type TaskEvent = {
   from_state: string | null;
   to_state: string | null;
   note: string | null;
-  data: { reason?: string; progress?: string; revised_due_on?: string; assistance?: string | null; after?: Record<string, unknown> } | null;
+  data: { reason?: string; progress?: string; revised_due_on?: string; assistance?: string | null; progress_pct?: number; after?: Record<string, unknown> } | null;
   created_at: string;
 };
 
@@ -95,6 +104,9 @@ export const EVENT_LABEL: Record<string, string> = {
   approve: "approved it",
   cancel: "cancelled it",
   comment: "commented",
+  progress: "updated the progress",
+  support: "asked for help",
+  realigned: "moved it for something more urgent",
   delay: "explained the delay",
   delay_declined: "did not accept the new date",
 };

@@ -71,12 +71,13 @@ export const BLOCKER_LABEL: Record<string, string> = {
 };
 
 /** Upload straight to private storage with the signed link the API gives, then confirm. */
-export async function uploadFile(day: string, file: File, note: string): Promise<LogFile> {
+export async function uploadFile(day: string, file: File, note: string, taskId?: string): Promise<LogFile> {
   const start = await api.post<{ file: LogFile; upload_url: string }>(`/daily-log/${day}/files`, {
     file_name: file.name,
     note,
     content_type: file.type || null,
     size_bytes: file.size,
+    task_id: taskId ?? null,
   });
   const form = new FormData();
   form.append("cacheControl", "3600");

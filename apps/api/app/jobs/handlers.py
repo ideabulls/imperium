@@ -464,6 +464,24 @@ async def plan_item(payload: dict[str, Any]) -> str:
     return await item_job(payload)
 
 
+async def tasks_person(payload: dict[str, Any]) -> str:
+    from app.modules.plans.tasks import person_job
+
+    return await person_job(payload)
+
+
+async def tasks_again(payload: dict[str, Any]) -> str:
+    from app.modules.plans.tasks import again_job
+
+    return await again_job(payload)
+
+
+async def tasks_realign(payload: dict[str, Any]) -> str:
+    from app.modules.plans.tasks import realign_job
+
+    return await realign_job(payload)
+
+
 async def plan_activate(payload: dict[str, Any]) -> str:
     from app.modules.plans.engine import activate_job
 
@@ -477,6 +495,9 @@ HANDLERS: dict[str, Handler] = {
     "plan.generate": plan_generate,
     "plan.item": plan_item,
     "plan.activate": plan_activate,
+    "tasks.person": tasks_person,
+    "tasks.again": tasks_again,
+    "tasks.realign": tasks_realign,
     "memory.schedule": memory_schedule,
     "memory.run": memory_run,
     "strategy.propose": strategy_propose,
