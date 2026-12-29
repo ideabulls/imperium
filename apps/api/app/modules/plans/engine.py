@@ -51,6 +51,9 @@ Rules:
   recommendation: never call it approved or agreed.
 - Signed contracts, invoiced revenue and cash received are three different measures. Name which one
   you mean, give each its own KPI, and never add them together.
+- Before you ask something or use needs_clarification, look for the answer in founder_records,
+  company context, approved knowledge and figures. Bimad may have answered there since the earlier
+  plan. An answer there is a fact: use it, cite it and do not ask again.
 - Prefer newer records. When two records disagree, do not choose silently: report it.
 - Accountable people come from the people list, by their exact name, matched to their job, areas,
   responsibilities_recorded_by_bimad and free capacity. If nobody fits, write "nobody yet" as the
@@ -235,13 +238,13 @@ def next_step(year: int, periods: set[str]) -> str | None:
 
 
 async def _pack(conn: asyncpg.Connection, day: date) -> tuple[dict[str, Any], dict[str, Any]]:
-    facts, refs = await evidence_pack(conn, day)
+    facts, refs = await evidence_pack(conn, day, in_full=True)
     return facts, sources(facts, refs["records"])
 
 
 async def _earlier_plan(conn: asyncpg.Connection, plan_id: UUID) -> dict[str, Any] | None:
     p = await conn.fetchrow(
-        "select version, status, decision_note from work.plans where id = $1", plan_id
+        "select version, status, decision_note, questions from work.plans where id = $1", plan_id
     )
     if p is None:
         return None
@@ -254,6 +257,7 @@ async def _earlier_plan(conn: asyncpg.Connection, plan_id: UUID) -> dict[str, An
         "version": p["version"],
         "status": p["status"],
         "bimads_comment": p["decision_note"],
+        "questions_it_asked": p["questions"],
         "parts": [
             {
                 "period": r["period"],

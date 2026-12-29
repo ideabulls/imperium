@@ -19,7 +19,7 @@ type Tab = "plan" | "scenarios" | "questions" | "versions" | "setup";
 const thisYear = new Date().getFullYear();
 const YEARS = [thisYear, thisYear + 1, thisYear + 2];
 
-function Generate({ year, plan, onStarted }: { year: number; plan: Plan | null; onStarted: (id: string) => void }) {
+function Generate({ year, plan, setup, onStarted }: { year: number; plan: Plan | null; setup: Setup; onStarted: (id: string) => void }) {
   const [open, setOpen] = useState(!plan);
   const [reason, setReason] = useState("");
   const [instructions, setInstructions] = useState("");
@@ -43,6 +43,7 @@ function Generate({ year, plan, onStarted }: { year: number; plan: Plan | null; 
     <Card title={again ? "Generate a new version" : `Generate the ${year} plan`} icon="sparkle" tone="ai" className="w-full">
       <form onSubmit={send} className="flex flex-col gap-3 text-sm">
         <p className="text-muted">Imperium writes the year, both halves and all four quarters, with a line for every country and division. It takes several minutes, and you can leave this page. Staff see nothing.</p>
+        <p className="rounded-lg border border-line bg-surface px-3 py-2 text-ink">Imperium will read all <b>{setup.records}</b> of your records on the Knowledge tab{again ? <>, <b>{setup.records_new}</b> of them new or changed since the last plan was started</> : null}. Records under Sensitive information are never used for the plan.</p>
         {again ? <label className="flex flex-col gap-1 font-medium text-ink">Why a new version?<input required minLength={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} className={fieldClass} /></label> : null}
         <label className="flex flex-col gap-1 font-medium text-ink">Your instructions (optional)
           <textarea rows={3} maxLength={4000} value={instructions} onChange={(e) => setInstructions(e.target.value)} className={fieldClass} />
@@ -247,10 +248,10 @@ function Planning({ planId }: { planId: string | null }) {
                 <Head plan={plan} />
                 <div className="flex flex-wrap justify-end gap-2">
                   {plan.version && !["pending_approval"].includes(plan.status) ? <Revise plan={plan} onDone={started} /> : null}
-                  {!working && !stuck ? <Generate key={plan.id} year={year} plan={plan} onStarted={started} /> : null}
+                  {!working && !stuck ? <Generate key={plan.id} year={year} plan={plan} setup={setup} onStarted={started} /> : null}
                 </div>
               </div>
-            ) : <Generate key={year} year={year} plan={null} onStarted={started} />}
+            ) : <Generate key={year} year={year} plan={null} setup={setup} onStarted={started} />}
             {plan && working ? (
               <Card title={plan.status === "draft" ? "Imperium is writing the plan" : "Imperium is rewriting a part"} icon="sparkle" tone="ai">
                 <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-ink">

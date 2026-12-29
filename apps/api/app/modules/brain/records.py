@@ -688,7 +688,9 @@ def fact(r: asyncpg.Record, n: int = 400) -> dict[str, Any]:
     return {k: v for k, v in out.items() if v != ""}
 
 
-async def for_review(conn: asyncpg.Connection) -> list[asyncpg.Record]:
+async def for_review(
+    conn: asyncpg.Connection, per_section: int = PER_SECTION
+) -> list[asyncpg.Record]:
     """The newest records of every section except sensitive information."""
     rows: list[asyncpg.Record] = await conn.fetch(
         """select * from (
@@ -697,7 +699,7 @@ async def for_review(conn: asyncpg.Connection) -> list[asyncpg.Record]:
                from knowledge.records r join core.users u on u.id = r.created_by
               where r.status = 'active' and r.section <> 'sensitive_information') x
             where n <= $1 order by section, n""",
-        PER_SECTION,
+        per_section,
     )
     return rows
 
