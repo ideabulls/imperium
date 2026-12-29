@@ -12,6 +12,8 @@ from app.ai import gateway
 from app.core import db
 from tests.test_dailylog import sql
 
+REAL = gateway.anthropic.AsyncAnthropic
+
 
 class Answer(BaseModel):
     word: str
@@ -65,21 +67,20 @@ class Slow(httpx2.AsyncByteStream):
 
 
 def ask(
-    database: str, monkeypatch: pytest.MonkeyPatch, answer: httpx2.Response
+    database: str, monkeypatch: pytest.MonkeyPatch, *answers: httpx2.Response
 ) -> tuple[Any, list[dict[str, Any]]]:
     """Run one call against a pretend API; returns the result or refusal, and what was sent."""
     sent: list[dict[str, Any]] = []
 
     def handle(request: httpx2.Request) -> httpx2.Response:
         sent.append(json.loads(request.content))
-        return answer
+        return answers[len(sent) - 1]
 
-    real = gateway.anthropic.AsyncAnthropic
     monkeypatch.setattr(gateway, "live", lambda: True)
     monkeypatch.setattr(
         gateway.anthropic,
         "AsyncAnthropic",
-        lambda **kw: real(
+        lambda **kw: REAL(
             **(kw | {"api_key": "test"}),
             max_retries=0,
             http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handle)),
@@ -115,7 +116,8 @@ def test_streams_and_counts_the_cost(database: str, monkeypatch: pytest.MonkeyPa
     res, sent = ask(database, monkeypatch, stream(events('{"word": "yes"}'), 0.02))
     assert res.parsed == Answer(word="yes")
     assert sent[0]["stream"] is True and sent[0]["fallbacks"] == "default"
-    assert sent[0]["output_config"]["format"]["schema"]["required"] == ["word"]
+    # The form goes in the instructions; the API refuses to enforce one as large as the plan's.
+    assert "format" not in sent[0]["output_config"] and '"required": ["word"]' in sent[0]["system"]
     r = last_run(database)
     assert (r["result"], r["input_tokens"], r["output_tokens"]) == ("success", 1000, 200)
 
@@ -143,3 +145,21 @@ def test_a_cut_off_answer_is_not_used(database: str, monkeypatch: pytest.MonkeyP
     res, _ = ask(database, monkeypatch, stream(events('{"word": "y', "max_tokens")))
     assert "cut off" in str(res)
     assert "max_tokens" in last_run(database)["error"]
+
+
+def test_an_answer_that_does_not_fit_is_asked_again_once(
+    database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    good = 'Here it is:\n```json\n{"word": "yes"}\n```'
+    res, sent = ask(
+        database, monkeypatch, stream(events('{"wrod": "PRIVATE"}')), stream(events(good))
+    )
+    assert res.parsed == Answer(word="yes") and len(sent) == 2
+    second = sent[1]["messages"][0]["content"]
+    assert "word: Field required" in second and "PRIVATE" not in second
+
+    res, sent = ask(
+        database, monkeypatch, stream(events("no JSON here")), stream(events('{"word": 5}'))
+    )
+    assert "could not be used" in str(res) and len(sent) == 2
+    assert last_run(database)["result"] == "failure"

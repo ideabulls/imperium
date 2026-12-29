@@ -3,6 +3,7 @@ monthly cap, and is written to the cost ledger (ai.runs, ops.cost_daily,
 ops.budget_periods). Nothing it returns reaches staff without Bimad's approval."""
 
 import asyncio
+import json
 import time
 from dataclasses import dataclass
 from datetime import date
@@ -11,7 +12,7 @@ from typing import Any
 import anthropic
 import httpx2
 import structlog
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from app.core import clock, db
 from app.core.config import get_settings
@@ -272,65 +273,82 @@ def _why(e: Exception) -> str:
     return "The connection to Claude was lost. Please continue; the finished parts are kept."
 
 
+def _json(text: str) -> str:
+    """The JSON object in an answer, without a code fence or words around it."""
+    return text[text.find("{") : text.rfind("}") + 1]
+
+
 async def run_long[T: BaseModel](
     capability: str, system: str, prompt: str, schema: type[T], max_tokens: int = 64000
 ) -> AIResult:
+    """For answers with a large form. The API refuses to enforce a form this size ("compiled
+    grammar is too large"), so Claude reads it in the instructions and the answer is checked
+    here. An answer that does not fit is asked for once more, with what was wrong."""
     await _guard(capability)
     model = str(await _setting("ai_model", "claude-opus-5-5"))
     effort = str(await _setting("ai_effort", "medium"))
     client = anthropic.AsyncAnthropic(api_key=get_settings().anthropic_api_key, timeout=120)
-    started = time.monotonic()
-    inp = 0
-    try:
-        async with (
-            asyncio.timeout(LONG_SECONDS),
-            client.beta.messages.stream(
-                model=model,
-                max_tokens=max_tokens,
-                system=system,
-                messages=[{"role": "user", "content": prompt}],
-                output_config={  # type: ignore[arg-type]
-                    "effort": effort,
-                    "format": {
-                        "type": "json_schema",
-                        "schema": anthropic.transform_schema(schema),
-                    },
-                },
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-            ) as stream,
-        ):
-            async for event in stream:
-                if event.type == "message_start":
-                    inp = event.message.usage.input_tokens
-            resp = await stream.get_final_message()
-    except (anthropic.APIError, httpx2.TransportError, TimeoutError) as e:
-        ms = int((time.monotonic() - started) * 1000)
-        error = f"{type(e).__name__}: {e}"[:500]
-        await _ledger(capability, model, "failure", inp, ms=ms, error=error)
-        log.error("ai.failed", capability=capability, error=error, ms=ms)
-        raise AIRefused("failure", _why(e)) from e
-    ms = int((time.monotonic() - started) * 1000)
-    inp, out = resp.usage.input_tokens, resp.usage.output_tokens
-    text = "".join(b.text for b in resp.content if b.type == "text")
-    problem = None if resp.stop_reason == "end_turn" else f"stop_reason={resp.stop_reason}"
-    parsed = None
-    if problem is None:
+    system += (
+        "\n\nAnswer with one JSON object and nothing else: no introduction and no code fence. It "
+        "must fit this JSON schema, with every required field present and spelled as here:\n"
+        + json.dumps(schema.model_json_schema(), ensure_ascii=False)
+    )
+    deadline = time.monotonic() + LONG_SECONDS
+    again = ""
+    for _ in range(2):
+        started = time.monotonic()
+        inp = 0
         try:
-            parsed = schema.model_validate_json(text)
-        except ValueError as e:
-            problem = f"unparsable: {e}"[:500]
-    if parsed is None:
+            async with (
+                asyncio.timeout(deadline - started),
+                client.beta.messages.stream(
+                    model=model,
+                    max_tokens=max_tokens,
+                    system=system,
+                    messages=[{"role": "user", "content": prompt + again}],
+                    output_config={"effort": effort},  # type: ignore[arg-type]
+                    betas=["server-side-fallback-2026-07-01"],
+                    fallbacks="default",
+                ) as stream,
+            ):
+                async for event in stream:
+                    if event.type == "message_start":
+                        inp = event.message.usage.input_tokens
+                resp = await stream.get_final_message()
+        except (anthropic.APIError, httpx2.TransportError, TimeoutError) as e:
+            ms = int((time.monotonic() - started) * 1000)
+            error = f"{type(e).__name__}: {e}"[:500]
+            await _ledger(capability, model, "failure", inp, ms=ms, error=error)
+            log.error("ai.failed", capability=capability, error=error, ms=ms)
+            raise AIRefused("failure", _why(e)) from e
+        ms = int((time.monotonic() - started) * 1000)
+        inp, out = resp.usage.input_tokens, resp.usage.output_tokens
+        problem = f"stop_reason={resp.stop_reason}"
+        if resp.stop_reason == "end_turn":
+            text = "".join(b.text for b in resp.content if b.type == "text")
+            try:
+                parsed = schema.model_validate_json(_json(text))
+            except ValidationError as e:
+                # Where and what, never the answer's own words: they may be private.
+                wrong = "; ".join(
+                    f"{'.'.join(map(str, x['loc'])) or 'answer'}: {x['msg']}"
+                    for x in e.errors(include_input=False, include_url=False)[:10]
+                )
+                problem = f"does not fit the form: {wrong}"[:500]
+                again = (
+                    "\n\nCORRECTION\nAn earlier answer to this task could not be used, because "
+                    f"it did not fit the JSON schema: {wrong}. Give the whole answer again."
+                )
+            else:
+                run_id = await _ledger(capability, resp.model, "success", inp, out, ms)
+                return AIResult(parsed, resp.model, _cost(resp.model, inp, out), run_id)
         await _ledger(capability, resp.model, "failure", inp, out, ms, problem)
         log.error("ai.failed", capability=capability, error=problem, ms=ms)
-        raise AIRefused(
-            "failure",
-            "Claude's answer was cut off because it was too long."
-            if resp.stop_reason == "max_tokens"
-            else "Claude's answer could not be used. Please continue to try again.",
-        )
-    run_id = await _ledger(capability, resp.model, "success", inp, out, ms)
-    return AIResult(parsed, resp.model, _cost(resp.model, inp, out), run_id)
+        if resp.stop_reason == "max_tokens":
+            raise AIRefused("failure", "Claude's answer was cut off because it was too long.")
+        if resp.stop_reason != "end_turn":
+            raise AIRefused("failure", f"Claude gave no usable answer ({problem}).")
+    raise AIRefused("failure", f"Claude's answer could not be used twice: {problem}"[:400])
 
 
 # Web research -----------------------------------------------------------------
