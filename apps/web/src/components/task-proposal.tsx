@@ -210,6 +210,12 @@ export function ProposalReview({ proposal: p, team, onChange, onReload }: { prop
 
   return (
     <div className="flex flex-col gap-4">
+      {canDecide && waiting.length && p.move_to_version ? (
+        <Card title={`Plan version ${p.move_to_version} is in force now`} icon="alert" tone="warn">
+          <p className="mb-3 text-sm text-ink">{p.blocked_because} You can keep the {many(waiting.length)} that wait here and use them for version {p.move_to_version}. Nothing is written again and nothing goes to staff yet. If the new version differs much, write new tasks instead.</p>
+          <Button disabled={busy} onClick={() => send("move")}><Icon name="check" size={16} />Keep these tasks for version {p.move_to_version}</Button>
+        </Card>
+      ) : null}
       {canDecide && waiting.length ? (
         <Card title="Your decision" icon="shield" tone="brand">
           <div className="flex flex-wrap items-center gap-2">

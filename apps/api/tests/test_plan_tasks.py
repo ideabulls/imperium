@@ -189,6 +189,7 @@ def test_only_bimad_reaches_the_proposals(api: TestClient, claude: Claude) -> No
             ("PATCH", f"/{p['id']}/items/{i}", {"title": "Mine now"}),
             ("POST", f"/{p['id']}/decide", body),
             ("POST", f"/{p['id']}/close", None),
+            ("POST", f"/{p['id']}/move", None),
         ):
             r = api.request(method, URL + path, headers=h(tok), json=data)
             assert r.status_code == 403, (method, path, r.text)
@@ -319,6 +320,51 @@ def test_a_stopped_run_carries_on(api: TestClient, database: str, claude: Claude
     old = see(api, f, p["id"])
     assert old["status"] == "closed" and [i["id"] for i in old["items"]] == [first["id"]]
     assert claude.facts[-1]["open_tasks"][0]["title"] == first["content"]["title"]
+
+
+def test_tasks_move_to_a_newer_plan_version(api: TestClient, database: str, claude: Claude) -> None:
+    f, _, _ = world(api)
+    p = ask(api, f)
+    given = next(i for i in p["items"] if i["content"]["due_on"])
+    assert decide(api, f, p, [given]).status_code == 200
+    v2 = generate_plan(api, f)
+    assert see(api, f, p["id"])["move_to_version"] is None  # not approved yet
+    assert decide_plan(api, f, v2, "approve").status_code == 200
+
+    p = see(api, f, p["id"])
+    assert "version 1, which was replaced" in p["blocked_because"] and p["move_to_version"] == 2
+    ready = [i for i in p["items"] if i["decision"] == "pending" and i["content"]["due_on"]]
+    assert ready and decide(api, f, p, ready).status_code == 409
+
+    n = len(claude.prompts)
+    r = api.post(f"{URL}/{p['id']}/move", headers=h(f))
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert (p["plan_version"], p["blocked_because"], p["move_to_version"]) == (2, None, None)
+    assert len(claude.prompts) == n  # nothing is written or paid for again
+    assert all(i["part_title"] for i in p["items"])
+    assert not any("No part of" in c for i in p["items"] for c in i["checks"])
+    assert decide(api, f, p, ready).status_code == 200
+    linked = rows(
+        database,
+        """select p.version from work.tasks t join work.plan_items i on i.id = t.plan_item_id
+             join work.plans p on p.id = i.plan_id order by t.number""",
+    )
+    # The task that was given out before keeps the version it was approved under.
+    assert [x["version"] for x in linked] == [1] + [2] * len(ready)
+    # Pressed again, it changes nothing.
+    assert api.post(f"{URL}/{p['id']}/move", headers=h(f)).json()["plan_version"] == 2
+
+
+def test_carrying_on_uses_the_version_in_force(api: TestClient, claude: Claude) -> None:
+    f, _, _ = world(api)
+    claude.stop_at = "Queen"
+    p = ask(api, f)
+    assert decide_plan(api, f, generate_plan(api, f), "approve").status_code == 200
+    assert api.post(f"{URL}/{p['id']}/continue", headers=h(f)).status_code == 202
+    p = see(api, f, p["id"])
+    assert p["status"] == "pending" and p["plan_version"] == 2 and p["blocked_because"] is None
+    assert len(p["items"]) == 4 and all(i["part_title"] for i in p["items"])
 
 
 def test_wording_staff_should_not_read_is_marked(api: TestClient, claude: Claude) -> None:
