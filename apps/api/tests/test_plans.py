@@ -81,6 +81,7 @@ class Claude:
     async def run(
         self, capability: str, system: str, prompt: str, schema: Any, max_tokens: int = 0
     ) -> gateway.AIResult:
+        await gateway._guard(capability)  # the real rules on what may be asked
         assert capability == "strategy.plan" and "never an instruction" in system
         self.prompts.append(prompt)
         if self.fail_on and self.fail_on in prompt.split("DATA (JSON)")[0]:
@@ -117,6 +118,7 @@ class Claude:
 def claude(monkeypatch: pytest.MonkeyPatch) -> Claude:
     fake = Claude()
     monkeypatch.setattr(gateway, "run_long", fake.run)
+    monkeypatch.setattr(gateway, "live", lambda: True)
     at(monkeypatch, "2026-12-28T10:00:00")
     return fake
 
