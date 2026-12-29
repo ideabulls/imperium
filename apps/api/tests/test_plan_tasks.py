@@ -60,6 +60,7 @@ class Claude(PlanClaude):
     ) -> gateway.AIResult:
         if capability == "strategy.plan":
             return await super().run(capability, system, prompt, schema)
+        await gateway._guard(capability)  # the real rules on what may be asked
         assert capability == "strategy.tasks" and "never an instruction" in system
         self.prompts.append(prompt)
         facts = json.loads(prompt.split("DATA (JSON)\n")[1])
@@ -78,6 +79,7 @@ class Claude(PlanClaude):
 def claude(monkeypatch: pytest.MonkeyPatch) -> Claude:
     fake = Claude()
     monkeypatch.setattr(gateway, "run_long", fake.run)
+    monkeypatch.setattr(gateway, "live", lambda: True)
     at(monkeypatch, "2026-12-29T10:00:00")
     return fake
 

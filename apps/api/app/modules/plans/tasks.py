@@ -109,10 +109,10 @@ class AINewWork(AIWork):
 
 class AIChange(BaseModel):
     task: str = Field(description="ref of the open task, such as T12")
-    starts_on: str | None = Field(description="the new date, or null to keep it")
-    due_on: str | None = Field(description="the new date, or null to keep it")
-    priority: Priority | None = Field(description="the new priority, or null to keep it")
-    person: str | None = Field(description="who takes it over, or null to keep it")
+    starts_on: str | None = Field(None, description="the new date, or null to keep it")
+    due_on: str | None = Field(None, description="the new date, or null to keep it")
+    priority: Priority | None = Field(None, description="the new priority, or null to keep it")
+    person: str | None = Field(None, description="who takes it over, or null to keep it")
     reason: str = Field(description="one sentence the owner of the task will read")
 
 

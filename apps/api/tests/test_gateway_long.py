@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from app.ai import gateway
 from app.core import db
+from app.modules.plans import tasks
 from tests.test_dailylog import sql
 
 REAL = gateway.anthropic.AsyncAnthropic
@@ -67,7 +68,11 @@ class Slow(httpx2.AsyncByteStream):
 
 
 def ask(
-    database: str, monkeypatch: pytest.MonkeyPatch, *answers: httpx2.Response
+    database: str,
+    monkeypatch: pytest.MonkeyPatch,
+    *answers: httpx2.Response,
+    capability: str = "strategy.plan",
+    schema: Any = Answer,
 ) -> tuple[Any, list[dict[str, Any]]]:
     """Run one call against a pretend API; returns the result or refusal, and what was sent."""
     sent: list[dict[str, Any]] = []
@@ -90,7 +95,7 @@ def ask(
     async def go() -> Any:
         await db.open_pool(database)
         try:
-            return await gateway.run_long("strategy.plan", "system", "prompt", Answer)
+            return await gateway.run_long(capability, "system", "prompt", schema)
         except gateway.AIRefused as e:
             return e
         finally:
@@ -163,3 +168,48 @@ def test_an_answer_that_does_not_fit_is_asked_again_once(
     )
     assert "could not be used" in str(res) and len(sent) == 2
     assert last_run(database)["result"] == "failure"
+
+
+WORK = {
+    "title": "Call hotels",
+    "description": "",
+    "definition_of_done": "",
+    "supports": "",
+    "priority": "high",
+    "effort_size": "small",
+    "starts_on": "2027-01-04",
+    "due_on": "2027-01-08",
+    "kpi": "",
+    "kpi_target": "",
+    "needs": "",
+    "why": "",
+}
+
+
+@pytest.mark.parametrize(
+    ("schema", "answer"),
+    [
+        (tasks.AIPersonTasks, {"tasks": [WORK | {"plan_ref": "P1"}], "note": ""}),
+        (
+            tasks.AIRealign,
+            {
+                "summary": "The meeting comes first",
+                "new_tasks": [WORK | {"person": "Abdul"}],
+                "changes": [{"task": "T1", "due_on": "2027-01-12", "reason": "It can wait"}],
+            },
+        ),
+    ],
+)
+def test_employee_tasks_pass_the_real_gateway(
+    database: str, monkeypatch: pytest.MonkeyPatch, schema: Any, answer: dict[str, Any]
+) -> None:
+    res, sent = ask(
+        database,
+        monkeypatch,
+        stream(events(json.dumps(answer))),
+        capability=tasks.CAPABILITY,
+        schema=schema,
+    )
+    assert isinstance(res, gateway.AIResult), res
+    assert isinstance(res.parsed, schema) and len(sent) == 1
+    assert last_run(database)["capability_key"] == "strategy.tasks"
