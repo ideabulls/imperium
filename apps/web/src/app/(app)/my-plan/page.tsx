@@ -138,9 +138,11 @@ export default function MyPlanPage() {
   soon.setUTCDate(soon.getUTCDate() + 6);
   const week = soon.toISOString().slice(0, 10);
   const open = plan.tasks.filter((t) => !["done", "verified"].includes(t.state)).sort(byUrgency);
+  // Urgent work is always on top, also when it starts later.
+  const now = (t: MyTask) => t.priority === "urgent" || !t.starts_on || t.starts_on <= week;
   const groups: [string, string, MyTask[]][] = [
-    ["Now", "Nothing to do this week yet.", open.filter((t) => !t.starts_on || t.starts_on <= week)],
-    ["Coming up", "", open.filter((t) => t.starts_on && t.starts_on > week)],
+    ["Now", "Nothing to do right now.", open.filter(now)],
+    ["Coming up", "", open.filter((t) => !now(t))],
     ["Finished", "", plan.tasks.filter((t) => ["done", "verified"].includes(t.state)).reverse()],
   ];
   return (

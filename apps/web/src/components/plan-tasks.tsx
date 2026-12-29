@@ -171,6 +171,8 @@ export function PlanUrgent({ team, first }: { team: Member[]; first: Proposal | 
   const stuck = p && !p.writing && ["failed", "writing"].includes(p.status);
   return (
     <div className="flex flex-col gap-4">
+      {/* What waits for a decision comes before the form. */}
+      <div className={p && p.status !== "closed" ? "order-1" : ""}>
       <Card title="Something urgent came up" icon="alert" tone="brand">
         <form className="flex flex-col gap-3 text-sm" onSubmit={async (e) => {
           e.preventDefault();
@@ -198,6 +200,7 @@ export function PlanUrgent({ team, first }: { team: Member[]; first: Proposal | 
           <p className="text-muted">Imperium looks at everyone&apos;s open tasks and proposes what comes first and what moves. Nothing changes until you approve. Staff can report something urgent from their own plan.</p>
         </form>
       </Card>
+      </div>
       <ErrorNote message={error} />
       {p ? (
         <Card title={p.about_name ? `Urgent for ${p.about_name}` : "Urgent change"} icon="sparkle" tone="ai" action={<Badge tone={STATE[p.status][1]}>{STATE[p.status][0]}</Badge>}>
@@ -209,6 +212,7 @@ export function PlanUrgent({ team, first }: { team: Member[]; first: Proposal | 
       ) : null}
       {p && stuck ? <Stopped p={p} onGo={() => void open(p.id)} /> : null}
       {p ? <ProposalReview proposal={p} team={team} onChange={setP} onReload={() => void open(p.id)} /> : null}
+      <div className="order-2">
       <Card title="Earlier and open" icon="notebook">
         {!rows ? <Loading rows={2} /> : rows.length ? (
           <ul className="divide-y divide-line/60 text-sm">
@@ -223,6 +227,7 @@ export function PlanUrgent({ team, first }: { team: Member[]; first: Proposal | 
           </ul>
         ) : <Empty>Nothing urgent has been reported.</Empty>}
       </Card>
+      </div>
     </div>
   );
 }
