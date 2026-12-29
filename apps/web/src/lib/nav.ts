@@ -57,6 +57,7 @@ export const NAV: NavItem[] = [
   { href: "/audit", label: "Audit", roles: ["founder"], group: "administration", icon: "audit" },
 
   { href: "/profile", label: "My profile", roles: ["employee", "manager"], group: "my-day", icon: "user", accountMenu: true },
+  { href: "/phone", label: "Phone app", roles: ["founder", "employee", "manager"], group: "my-day", icon: "phone", accountMenu: true },
 ];
 
 export function navFor(role: Role, flags: { is_coordinator?: boolean; is_knowledge_curator?: boolean } = {}): NavItem[] {

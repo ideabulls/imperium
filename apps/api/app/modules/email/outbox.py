@@ -270,7 +270,7 @@ async def is_on(conn: asyncpg.Connection, category: str) -> bool:
     )
 
 
-async def _at_work(conn: asyncpg.Connection, user_id: UUID, now: datetime) -> bool:
+async def at_work(conn: asyncpg.Connection, user_id: UUID, now: datetime) -> bool:
     return OPENS <= now.hour < CLOSES and bool(
         await conn.fetchval("select core.works_on($1, $2)", user_id, now.date())
     )
@@ -326,7 +326,7 @@ async def collect() -> int:
             expired = e["created_at"] < old
             groups[(category, e["recipient_id"], alone, exception, expired)].append(e)
         for (category, user_id, _, exception, expired), events in groups.items():
-            if not expired and category not in REPORTS and not await _at_work(conn, user_id, now):
+            if not expired and category not in REPORTS and not await at_work(conn, user_id, now):
                 continue
             mail = await build(conn, category, events)
             why = "Waited too long to be sent" if expired else None
@@ -400,7 +400,7 @@ async def _claim(seen: list[UUID], only: UUID | None = None) -> asyncpg.Record |
         elif (
             only is None
             and m["category"] not in REPORTS
-            and not await _at_work(conn, m["recipient_id"], clock.now_wat())
+            and not await at_work(conn, m["recipient_id"], clock.now_wat())
         ):
             return m
         mail = None if why else await build(conn, m["category"], await events_of(conn, m["id"]))

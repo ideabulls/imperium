@@ -4,34 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { alertHref, type Alert, type Inbox } from "@/lib/notifications";
+import { showCount } from "@/lib/phone";
 import { Icon } from "./icons";
-
-type Item = { id: string; kind: string; record_type: string | null; record_id: string | null; title: string; read_at: string | null; created_at: string };
-type Inbox = { unread: number; items: Item[] };
-
-function href(n: Item, founder: boolean) {
-  if (n.record_type === "task" && n.record_id) return `/tasks/${n.record_id}`;
-  if (n.record_type === "brief") return "/brief";
-  if (n.record_type === "initiative" && n.record_id) return `/strategy?id=${n.record_id}`;
-  if (n.record_type === "strategy") return "/strategy";
-  if (n.record_type === "plan") return n.record_id ? `/planning?plan=${n.record_id}` : "/planning";
-  if (n.record_type === "task_proposal") return `/planning?tasks=${n.record_id}`;
-  if (n.record_type === "my_plan") return "/my-plan";
-  if (n.record_type === "queue") return "/queue";
-  if (n.record_type === "hub_post" && n.record_id) return `/context#${n.record_id}`;
-  if (n.kind === "brief.ready") return "/brief";
-  if (n.record_type === "weekly_report") return "/report";
-  if (n.record_type === "ideas") return "/context?kind=idea";
-  if (n.record_type === "learning_report") return "/report?tab=learning";
-  if (n.record_type === "founder_record") return "/brain?tab=knowledge&section=open_questions";
-  if (n.record_type === "memory_test") return "/brain?tab=test";
-  if (n.record_type === "escalation") return "/escalations";
-  if (n.record_type === "instructions" || n.record_type === "special_instruction") return "/instructions";
-  if (n.record_type === "email") return "/settings#email";
-  if (n.record_type === "followup") return "/queue?tab=followups";
-  if (n.record_type === "checkin") return founder && n.record_id ? `/checkins/${n.record_id}` : "/today";
-  return "#";
-}
 
 const lagosDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" });
 
@@ -42,12 +17,23 @@ export function NotificationBell({ founder, align = "right", tone = "light" }: {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const load = useCallback(() => {
-    api.get<Inbox>("/notifications").then(setInbox).catch(() => null);
+    api.get<Inbox>("/notifications").then((i) => {
+      setInbox(i);
+      showCount(i.unread);
+    }).catch(() => null);
   }, []);
   useEffect(() => {
     load();
     const t = setInterval(load, 60_000);
-    return () => clearInterval(t);
+    // A phone app is resumed rather than reopened, and an alert can arrive while it is open.
+    const onShow = () => document.visibilityState === "visible" && load();
+    document.addEventListener("visibilitychange", onShow);
+    navigator.serviceWorker?.addEventListener("message", load);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onShow);
+      navigator.serviceWorker?.removeEventListener("message", load);
+    };
   }, [load, path]);
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
@@ -72,7 +58,7 @@ export function NotificationBell({ founder, align = "right", tone = "light" }: {
   const unread = inbox?.unread ?? 0;
   const today = lagosDay(new Date());
   const items = inbox?.items ?? [];
-  const sections: [string, Item[]][] = [
+  const sections: [string, Alert[]][] = [
     ["Today", items.filter((n) => lagosDay(new Date(n.created_at)) === today)],
     ["Earlier", items.filter((n) => lagosDay(new Date(n.created_at)) !== today)],
   ];
@@ -128,7 +114,7 @@ export function NotificationBell({ founder, align = "right", tone = "light" }: {
                       {list.map((n) => (
                         <li key={n.id}>
                           <Link
-                            href={href(n, founder)}
+                            href={alertHref(n, founder) ?? "#"}
                             onClick={() => void api.post("/notifications/read", { ids: [n.id] }).catch(() => null)}
                             className="flex gap-3 rounded-xl px-2 py-2.5 text-sm transition-colors hover:bg-raised"
                           >

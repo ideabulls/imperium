@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     zoho_token_key: str | None = None  # encrypts the saved tokens
     zoho_redirect_uri: str = "https://imperium-api-klx4.onrender.com/api/v1/email/zoho/callback"
     email_from: str = "imperium@afroshineglobal.com"
+    # Phone alerts. Any long random text; the signing key is worked out from it.
+    web_push_key: str | None = None
     web_base_url: str = "https://imperium-nu-six.vercel.app"
 
     @model_validator(mode="after")

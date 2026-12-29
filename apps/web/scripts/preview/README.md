@@ -10,6 +10,7 @@ cd apps/web
 NEXT_PUBLIC_APP_ENV=staging pnpm build
 NEXT_PUBLIC_APP_ENV=staging npx next start -p 3100 &
 node scripts/preview/check-nav.mjs          # every sidebar link, founder and staff
+node scripts/preview/check-phone.mjs /tmp/shots  # install, alerts, offline and sign-in as a phone app
 STAGE=2 node scripts/preview/shoot.mjs /tmp/shots   # screens for a stage: desktop, tablet, phone; light and dark
 ```
 

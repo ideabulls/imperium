@@ -198,6 +198,7 @@ export function fixturesFor(who) {
     "/auth/me": who === "founder" ? founder : staff,
     "/availability/founder-leave": [],
     "/notifications": notifications,
+    "/push": { configured: true, public_key: "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4" },
   };
   if (who === "founder") {
     return { ...common, "/records/access/me": { can_add: true, sensitive: true }, "/records": records, "/records/access": recordAccess, "/settings": settings, "/radar": radar, "/checkins/overview": overview, "/strategy/initiatives": initiatives, "/objectives": objectives,

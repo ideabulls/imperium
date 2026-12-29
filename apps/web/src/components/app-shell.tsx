@@ -5,9 +5,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { withNext, api, ApiError, type Me } from "@/lib/api";
 import { groupsFor, navFor, PHONE_LABEL, PHONE_TABS, type NavItem } from "@/lib/nav";
+import { pauseAlerts, refreshAlerts, startWorker } from "@/lib/phone";
 import { envLabel, isProduction } from "./env-banner";
 import { Icon, ImperiumMark } from "./icons";
 import { NotificationBell } from "./notification-bell";
+import { PhonePrompt } from "./phone-prompt";
 import { ThemeSwitch } from "./theme";
 import { PageSkeleton } from "./ui";
 
@@ -129,6 +131,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       .catch(() => null);
   }, [router]);
 
+  const userId = me?.id;
+  useEffect(() => {
+    startWorker();
+    if (userId) refreshAlerts(userId).catch(() => null);
+  }, [userId]);
+
+  // The phone app is resumed the next morning rather than reopened: if the
+  // working-day session has ended by then, ask to sign in at once.
+  useEffect(() => {
+    const onShow = () => {
+      if (document.visibilityState !== "visible") return;
+      api.get<Me>("/auth/me").catch((e: unknown) => {
+        if (e instanceof ApiError && e.status === 401) router.replace(withNext("/sign-in", here()));
+      });
+    };
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
+  }, [router]);
+
   // Layout preferences are kept on this device. Tablets start in compact mode.
   useEffect(() => {
     const saved = localStorage.getItem(COMPACT_KEY);
@@ -178,6 +199,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     .filter((i): i is NavItem => !!i);
 
   async function signOut() {
+    await pauseAlerts();
     await api.session("sign-out");
     router.replace("/sign-in");
   }
@@ -278,7 +300,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <span className="bg-imperium flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold">{initials(me.full_name)}</span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold">{me.full_name}</p>
-                    <p className="flex items-center gap-2 text-xs text-white/55">
+                    <p className="flex flex-wrap items-center gap-x-2 text-xs text-white/55">
                       <span className="capitalize">{founder ? "Founder" : me.role}</span>
                       {accountItems.map((i) => (
                         <Link
@@ -364,6 +386,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               </p>
             ) : null}
+            {path === "/today" || path === "/radar" ? <PhonePrompt userId={me.id} /> : null}
             {children}
           </main>
         </div>
