@@ -30,7 +30,7 @@ export type PersonLoad = {
 };
 export type Proposal = ProposalRow & {
   error: string | null; summary: string | null; updated_at: string; writing: boolean; still_to_write: string[];
-  plan_version: number | null; release_from: string | null; blocked_because: string | null;
+  plan_version: number | null; release_from: string | null; blocked_because: string | null; move_to_version: number | null;
   people: PersonLoad[]; checks: string[]; items: ProposalItem[];
 };
 

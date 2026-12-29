@@ -90,6 +90,7 @@ class Proposal(ProposalRow):
     plan_version: int | None
     release_from: date | None  # when this quarter's tasks may reach staff
     blocked_because: str | None  # why nothing can be approved now
+    move_to_version: int | None  # its plan was replaced: the version it can move to
     people: list[PersonLoad]
     checks: list[str]
     items: list[Item]
@@ -108,11 +109,29 @@ select p.*, u.full_name as created_by_name, a.full_name as about_name,
 """
 
 
+def _outdated(p: asyncpg.Record) -> bool:
+    return p["kind"] == "quarter" and p["plan_status"] not in ("approved", "active")
+
+
+async def _plan_for(conn: asyncpg.Connection, period: str) -> asyncpg.Record | None:
+    """The approved plan of the year, if it includes this quarter."""
+    return await conn.fetchrow(
+        """select p.id, p.version, exists (select 1 from work.plan_items i
+                     where i.plan_id = p.id and i.period = $2 and i.decision = 'approved') as has
+             from work.plans p where p.year = $1 and p.status in ('approved', 'active')
+            order by p.status = 'approved' desc limit 1""",
+        int(period[:4]),
+        period,
+    )
+
+
 def _blocked(p: asyncpg.Record, today: date) -> str | None:
     if p["kind"] != "quarter":
         return None
-    if p["plan_status"] not in ("approved", "active"):
-        return "The plan version these tasks come from was replaced. Write the tasks again."
+    if _outdated(p):
+        return (
+            f"These tasks were written from plan version {p['plan_version']}, which was replaced."
+        )
     first, last = c.period_days(p["period"])
     if today > last:
         return "This quarter is over."
@@ -177,6 +196,8 @@ async def _proposal(conn: asyncpg.Connection, proposal_id: UUID) -> Proposal:
                 i["checks"].append("Choose who does it.")
             if due is None:
                 i["checks"].append("Set a due date.")
+            if p["kind"] == "quarter" and i["plan_item_id"] is None:
+                i["checks"].append("No part of the approved plan matches this task.")
             same = [f"#{t['number']}" for t in open_ if e.alike(t["title"], i["content"]["title"])]
             same += [
                 f"“{x['content']['title']}” ({x['owner_name'] or 'nobody yet'})"
@@ -244,6 +265,7 @@ async def _proposal(conn: asyncpg.Connection, proposal_id: UUID) -> Proposal:
                 proposal_id,
             )
         ]
+    newer = await _plan_for(conn, p["period"]) if _outdated(p) else None
     return Proposal.model_validate(
         dict(p)
         | {
@@ -253,6 +275,7 @@ async def _proposal(conn: asyncpg.Connection, proposal_id: UUID) -> Proposal:
             if p["period"]
             else None,
             "blocked_because": _blocked(p, today),
+            "move_to_version": newer["version"] if newer and newer["has"] else None,
             "people": rows,
             "checks": checks,
             "items": items,
@@ -315,21 +338,12 @@ async def write_quarter(
     if c.period_days(body.period)[1] < clock.now_wat().date():
         raise ApiError(422, "over", "This quarter is over")
     async with db.transaction() as conn:
-        plan = await conn.fetchval(
-            """select id from work.plans where year = $1 and status in ('approved', 'active')
-                order by status = 'approved' desc limit 1""",
-            int(body.period[:4]),
-        )
+        plan = await _plan_for(conn, body.period)
         if plan is None:
             raise ApiError(
                 409, "no_plan", f"Approve a plan for {body.period[:4]} first, on the Plan tab"
             )
-        if not await conn.fetchval(
-            """select exists (select 1 from work.plan_items
-                where plan_id = $1 and period = $2 and decision = 'approved')""",
-            plan,
-            body.period,
-        ):
+        if not plan["has"]:
             raise ApiError(409, "not_approved", f"{body.period} was left out of the approved plan")
         staff = [
             r["id"]
@@ -366,7 +380,7 @@ async def write_quarter(
                 pid: UUID = await conn.fetchval(
                     """insert into work.task_proposals (kind, plan_id, period, request, waiting,
                            created_by) values ('quarter', $1, $2, $3, $4, $5) returning id""",
-                    plan,
+                    plan["id"],
                     body.period,
                     (body.instructions or "").strip() or None,
                     who,
@@ -454,6 +468,55 @@ async def _open(conn: asyncpg.Connection, proposal_id: UUID) -> asyncpg.Record:
     return p
 
 
+async def _move(conn: asyncpg.Connection, p: asyncpg.Record, user: CurrentUser, r: Request) -> None:
+    """A newer plan version was approved: the undecided tasks move to the same quarter,
+    country and division in it. Tasks that were approved before keep their link."""
+    plan = await _plan_for(conn, p["period"])
+    if plan is None or not plan["has"]:
+        raise ApiError(409, "no_plan", f"No approved plan includes {p['period']}")
+    await conn.execute(
+        "update work.task_proposals set plan_id = $2 where id = $1", p["id"], plan["id"]
+    )
+    figures, private = await e.confidential(conn, p["plan_id"])
+    figures |= (await e.confidential(conn, plan["id"]))[0]
+    for i in await conn.fetch(
+        """select i.id, i.content, (
+                  select n.id from work.plan_items o join work.plan_items n
+                      on n.plan_id = $2 and n.decision = 'approved' and n.period = o.period
+                     and n.kind = o.kind and n.country is not distinct from o.country
+                     and n.division is not distinct from o.division
+                   where o.id = i.plan_item_id) as part
+             from work.task_proposal_items i
+            where i.proposal_id = $1 and i.decision = 'pending'""",
+        p["id"],
+        plan["id"],
+    ):
+        await conn.execute(
+            "update work.task_proposal_items set plan_item_id = $2, flags = $3 where id = $1",
+            i["id"],
+            i["part"],
+            e.flags([i["content"][k] for k in e.READ_BY_STAFF], figures, private),
+        )
+    await write_audit(
+        conn,
+        user.actor(r),
+        "plan_tasks.moved",
+        "task_proposal",
+        p["id"],
+        before={"version": p["plan_version"]},
+        after={"version": plan["version"]},
+    )
+
+
+@router.post("/{proposal_id}/move", response_model=Proposal)
+async def move_to_current_plan(proposal_id: UUID, user: Founder, request: Request) -> Proposal:
+    async with db.transaction() as conn:
+        p = await _open(conn, proposal_id)
+        if _outdated(p):
+            await _move(conn, p, user, request)
+        return await _proposal(conn, proposal_id)
+
+
 @router.post("/{proposal_id}/continue", response_model=Started, status_code=202)
 async def go_on(
     proposal_id: UUID, user: Founder, request: Request, tasks: BackgroundTasks
@@ -462,6 +525,8 @@ async def go_on(
         p = await _locked(conn, proposal_id)
         if p["status"] not in ("failed", "writing") or await e.busy(conn, proposal_id):
             raise ApiError(409, "not_stopped", "There is nothing to continue")
+        if _outdated(p):  # carry on with the version in force, not the one it replaced
+            await _move(conn, p, user, request)
         await conn.execute(
             "update work.task_proposals set status = 'writing', error = null where id = $1",
             proposal_id,
