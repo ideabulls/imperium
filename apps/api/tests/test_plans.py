@@ -116,7 +116,7 @@ class Claude:
 @pytest.fixture
 def claude(monkeypatch: pytest.MonkeyPatch) -> Claude:
     fake = Claude()
-    monkeypatch.setattr(gateway, "run", fake.run)
+    monkeypatch.setattr(gateway, "run_long", fake.run)
     at(monkeypatch, "2026-12-28T10:00:00")
     return fake
 
