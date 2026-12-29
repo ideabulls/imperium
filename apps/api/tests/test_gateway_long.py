@@ -12,7 +12,6 @@ from app.ai import gateway
 from app.core import db
 from tests.test_dailylog import sql
 
-
 REAL = gateway.anthropic.AsyncAnthropic
 
 
